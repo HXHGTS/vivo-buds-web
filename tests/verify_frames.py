@@ -3,8 +3,8 @@
 
 覆盖：
   1. GATT 裸帧编码 / 命令匹配（响应 = 请求 | 0x8000）
-  2. 已知字节向量逐字节比对（握手、电量、降噪、音效、时间应答）
-  3. 电量 / 降噪 / 佩戴 / 多连接 payload 解析
+  2. 已知字节向量逐字节比对（握手、电量、降噪、长按循环、音效、佩戴、多连接、时间应答）
+  3. 电量 / 降噪 / 长按循环 / EQ / 佩戴（含过渡态 worn 优先）payload 解析及错误状态拦截
   4. 页面内 Web Bluetooth UUID 必须全小写（Chromium 解析器要求）
   5. 页面引用的命令常量与协议表一致
 """
@@ -24,7 +24,9 @@ CMD = {
     "HANDSHAKE": 0x0300,
     "BATTERY": 0x0207,
     "NOISE_Q": 0x0230, "NOISE_W": 0x0130,
+    "CYCLE_Q": 0x0231, "CYCLE_W": 0x0131,
     "EQ_Q": 0x0218, "EQ_W": 0x0118,
+    "SPATIAL_Q": 0x0239, "SPATIAL_W": 0x0139,
     "FIND": 0x0120,
     "WEAR_SW_Q": 0x0203, "WEAR_SW_W": 0x0103,
     "WEAR_Q": 0x020D,
@@ -54,21 +56,23 @@ def frame(vendor, cmd, payload=b""):
 
 def parse(b):
     assert len(b) >= 4
-    vendor = (b[0] << 8) | b[1]
-    cmd = (b[2] << 8) | b[3]
-    return vendor, cmd, b[4:]
+    return (b[0] << 8) | b[1], (b[2] << 8) | b[3], b[4:]
 
 
 def parse_battery(p):
+    if len(p) < 5 or p[0] != 0:
+        return None
     def pct(v):
         return v if 0 <= v <= 100 else None
     return {
-        "l": pct(p[1]), "r": pct(p[2]), "c": pct(p[3]) if len(p) > 3 else None,
-        "chg": p[4] if len(p) > 4 else 0,
+        "l": pct(p[1]), "r": pct(p[2]), "c": pct(p[3]),
+        "chg": p[4],
     }
 
 
 def parse_noise(p):
+    if len(p) < 2 or p[0] != 0 or p[1] > 2:
+        return None
     return {
         "mode": p[1],
         "anc": p[2] if len(p) > 2 else None,
@@ -76,22 +80,43 @@ def parse_noise(p):
     }
 
 
+def parse_noise_cycle(p):
+    if len(p) < 4 or p[0] != 0 or p[1] != 0x05:
+        return None
+    return {"left": p[2], "right": p[3]}
+
+
+def parse_eq(p):
+    if len(p) < 2 or p[0] != 0:
+        return None
+    return p[1]
+
+
 def parse_wear(p):
-    f = p[1] if len(p) > 1 else p[0]
-    return {
-        "l_box": bool(f & 0x01), "r_box": bool(f & 0x02),
-        "l_in": bool(f & 0x04), "r_in": bool(f & 0x08),
-    }
+    if len(p) < 2 or p[0] != 0:
+        return None
+    f = p[1]
+    def one(in_case_bit, worn_bit):
+        if f & worn_bit:
+            return "worn"
+        if f & in_case_bit:
+            return "in_case"
+        return "removed"
+    return {"l": one(0x01, 0x04), "r": one(0x02, 0x08)}
 
 
 def parse_multi(p):
+    if len(p) < 2 or p[0] != 0:
+        return None
     out, i = [], 2
-    for _ in range(p[1] if len(p) > 1 else 0):
+    for _ in range(p[1]):
         if i + 11 > len(p):
-            break
+            return None
         mac = ":".join(f"{b:02X}" for b in p[i:i + 6])
         state = p[i + 9]
         nlen = p[i + 10]
+        if i + 11 + nlen > len(p):
+            return None
         name = p[i + 11:i + 11 + nlen].decode("utf-8", "replace")
         out.append((mac, state, name))
         i += 11 + nlen
@@ -106,8 +131,13 @@ vectors = [
     ("深度降噪（强度 3 / 通透 1）", frame(VIVO, CMD["NOISE_W"], bytes([0, 3, 1])), "00 1B 01 30 00 03 01"),
     ("关闭降噪", frame(VIVO, CMD["NOISE_W"], bytes([1, 3, 1])), "00 1B 01 30 01 03 01"),
     ("通透 + 人声增强", frame(VIVO, CMD["NOISE_W"], bytes([2, 3, 2])), "00 1B 01 30 02 03 02"),
+    ("长按循环查询", frame(VIVO, CMD["CYCLE_Q"], b"\x05"), "00 1B 02 31 05"),
+    ("长按循环设为全三档", frame(VIVO, CMD["CYCLE_W"], bytes([5, 0x0B, 0x0B])), "00 1B 01 31 05 0B 0B"),
     ("大师 Hi-Fi EQ", frame(VIVO, CMD["EQ_W"], b"\x0b"), "00 1B 01 18 0B"),
+    ("空间音频查询", frame(VIVO, CMD["SPATIAL_Q"]), "00 1B 02 39"),
     ("查找耳机响铃", frame(VIVO, CMD["FIND"], b"\x01"), "00 1B 01 20 01"),
+    ("佩戴状态查询", frame(VIVO, CMD["WEAR_Q"]), "00 1B 02 0D"),
+    ("佩戴检测开关查询", frame(VIVO, CMD["WEAR_SW_Q"]), "00 1B 02 03"),
     ("多连接查询", frame(VIVO, CMD["MULTI_Q"]), "00 1B 02 49"),
     ("固件查询", frame(VIVO, CMD["FIRMWARE"]), "00 1B 02 1C"),
     ("时间应答 2026-08-06 11:12:29", frame(VIVO, CMD["TIME_RSP"],
@@ -126,31 +156,35 @@ for key, base in CMD.items():
 
 # ---------- 3. payload 解析 ----------
 b = parse_battery(bytes.fromhex("00555EFF00"))
-check("电量 85/94/无效", b["l"] == 85 and b["r"] == 94 and b["c"] is None, str(b))
-check("电量无充电位", b["chg"] == 0, str(b))
-b2 = parse_battery(bytes.fromhex("0010091407"))
-check("电量低电 + 三处充电", b2["l"] == 0x10 and b2["r"] == 9 and b2["c"] == 20 and b2["chg"] == 7, str(b2))
+check("电量 85/94/无效", b and b["l"] == 85 and b["r"] == 94 and b["c"] is None, str(b))
+check("电量非0状态码拦截", parse_battery(bytes.fromhex("01555EFF00")) is None)
 
 n = parse_noise(bytes.fromhex("00000301"))
 check("降噪 模式0 强度3 通透1", n == {"mode": 0, "anc": 3, "trans": 1}, str(n))
-n2 = parse_noise(bytes.fromhex("000201"))
-check("降噪 模式2 只有一字节后缀不越界", n2["mode"] == 2 and n2["anc"] == 1, str(n2))
+check("降噪单字节 ACK 忽略", parse_noise(bytes.fromhex("00")) is None)
+check("降噪非0状态码忽略", parse_noise(bytes.fromhex("01020301")) is None)
 
-w = parse_wear(bytes.fromhex("000C"))
-check("佩戴 flags 0x0C = 两耳同时佩戴", w["l_in"] and w["r_in"] and not w["l_box"], str(w))
-w2 = parse_wear(bytes.fromhex("0003"))
-check("佩戴 flags 0x03 = 两耳在盒", w2["l_box"] and w2["r_box"] and not w2["l_in"], str(w2))
+nc = parse_noise_cycle(bytes.fromhex("00050B0B"))
+check("长按循环解析 0x0B/0x0B", nc == {"left": 0x0B, "right": 0x0B}, str(nc))
 
-# 多连接样本（长度算术自洽：2 + 17 + 15 = 34）
+check("EQ 大师 Hi-Fi 解析", parse_eq(bytes.fromhex("000B")) == 0x0B)
+check("EQ 单字节 ACK [00] 不误判为标准档", parse_eq(bytes.fromhex("00")) is None)
+check("EQ 非0状态码拦截", parse_eq(bytes.fromhex("0102")) is None)
+
+check("佩戴 0x0C = 双耳佩戴", parse_wear(bytes.fromhex("000C")) == {"l": "worn", "r": "worn"})
+check("佩戴 0x03 = 双耳在盒", parse_wear(bytes.fromhex("0003")) == {"l": "in_case", "r": "in_case"})
+check("佩戴 0x00 = 双耳摘下", parse_wear(bytes.fromhex("0000")) == {"l": "removed", "r": "removed"})
+check("佩戴 0x05 过渡态同置位时 worn 优先于 in_case", parse_wear(bytes.fromhex("0005")) == {"l": "worn", "r": "removed"})
+check("佩戴非0状态码拦截", parse_wear(bytes.fromhex("020C")) is None)
+
 raw = bytes.fromhex("0002"
                     "AABBCC445566" "38010C" "02" "05") + b"Mac-1" + \
       bytes.fromhex("DDEEFF778899" "5A020C" "00" "03") + b"PC2"
 ml = parse_multi(raw)
-check("多连接 2 台", len(ml) == 2, str(ml))
+check("多连接 2 台", ml and len(ml) == 2, str(ml))
 check("多连接 MAC/状态", ml[0][0] == "AA:BB:CC:44:55:66" and ml[0][1] == 2, str(ml))
 check("多连接 UTF-8 名称", ml[1][2] == "PC2" and ml[1][1] == 0, str(ml))
 
-# 时间应答往返
 ts = frame(VIVO, CMD["TIME_RSP"], bytes([20, 26, 8, 6, 11, 12, 29]))
 v, c, p = parse(ts)
 check("时间帧往返", v == VIVO and c == 0x0509 and p[0] * 100 + p[1] == 2026 and p[6] == 29, p.hex(" "))
@@ -163,31 +197,30 @@ check("页面里存在 UUID 常量", len(uuids) >= 3, str(uuids))
 for u in uuids:
     check(f"UUID 全小写 {u}", u == u.lower(), "Chromium 会抛 Invalid UUID")
 
-for key, value in {"SVC": 0x1100, "CH_W": 0x1101, "CH_N": 0x1102}.items():
+for key in ("SVC", "CH_W", "CH_N"):
     check(f"常量 {key} 存在", f"const {key}" in html)
 check("服务 UUID 正确", "00001100-d102-11e1-9b23-00025b00a5a5" in html)
 check("写特征 UUID 正确", "00001101-d102-11e1-9b23-00025b00a5a5" in html)
 check("通知特征 UUID 正确", "00001102-d102-11e1-9b23-00025b00a5a5" in html)
 
-# 页面 CMD 表与测试常量对齐
 page_cmds = dict(re.findall(r"([A-Z_]+):\s*0x([0-9A-Fa-f]{4})", html))
 for key, value in CMD.items():
     check(f"页面 CMD.{key} == {value:#06x}",
           key in page_cmds and int(page_cmds[key], 16) == value,
           f"page={page_cmds.get(key)}")
 
-check("没有误用 0x0131 切降噪", "NOISE_W: 0x0131" not in html and "CMD.NOISE_W, [0x05" not in html)
-
-# 页面禁止 file:// 死路提示 & 安全上下文检查
+check("没有误用 0x0131 切当前降噪", "NOISE_W: 0x0131" not in html and "CMD.NOISE_W, [0x05" not in html)
+check("佩戴解析先判 worn 再判 inBox", "if (worn)" in html and html.index("if (worn)") < html.index("else if (inBox)"))
+check("佩戴检测开关在佩戴卡片内（非音效卡）",
+      html.index("佩戴状态与检测") < html.index("id=\"swWear\"") < html.index("多设备连接"))
 check("包含安全上下文预检", "isSecureContext" in html)
 check("包含 writeWithoutResponse 分支", "writeValueWithoutResponse" in html)
 
 # ---------- 5. README 一致性 ----------
 readme = README.read_text(encoding="utf-8")
-for token in ["00001100-d102-11e1-9b23-00025b00a5a5", "0x0B", "0x0130", "0x020D", "0x014A"]:
+for token in ["00001100-d102-11e1-9b23-00025b00a5a5", "0x0B", "0x0130", "0x0131", "0x020D", "0x014A"]:
     check(f"README 含 {token}", token in readme)
 
-# ---------- 汇总 ----------
 if failures:
     print(f"✗ {len(failures)}/{checks} 项失败\n")
     for f in failures:

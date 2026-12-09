@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#121324">
 <link rel="icon" type="image/png" href="./assets/komi-favicon.png">
 <title>vivo TWS 5 HiFi · 古见同学控制台 (GATT)</title>
-<meta name="description" content="用浏览器直接控制 vivo / iQOO TWS 5 HiFi 耳机：电量、降噪强度、场景、通透、大师 EQ、多连接。纯静态、零依赖、Web Bluetooth 直连。">
+<meta name="description" content="用浏览器直接控制 vivo / iQOO TWS 5 HiFi 耳机：电量、降噪强度/场景、通透人声增强、长按循环、大师 Hi-Fi EQ、佩戴状态与检测、多连接。">
 <style>
   :root{
     --bg:#0d0e1a;
@@ -60,11 +60,11 @@
   }
 
   .wrap{
-    max-width:820px;
+    max-width:840px;
     margin:0 auto;
     transition:opacity .3s ease;
   }
-  @media(min-width:1160px){
+  @media(min-width:1180px){
     .wrap{margin:0 auto 0 clamp(28px, 6vw, 108px)}
   }
 
@@ -171,6 +171,7 @@
     content:"";width:4px;height:12px;border-radius:99px;
     background:linear-gradient(180deg,var(--acc),var(--sakura));
   }
+  .card h2 .h2-right{margin-left:auto;font-size:11px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--dim)}
   .c-batt{grid-column:span 5}
   .c-noise{grid-column:span 7}
   .c-eq{grid-column:span 7}
@@ -206,16 +207,21 @@
     box-shadow:0 0 0 1px rgba(157,123,255,0.25), 0 6px 16px rgba(115,83,229,0.25);
   }
   .seg.tight button{flex:0 1 auto;min-width:0;padding:7px 11px;font-size:12.5px}
-  .sub-label{font-size:11.5px;color:var(--dim);margin:14px 0 7px;display:flex;align-items:center;gap:6px}
+  .sub-label{font-size:11.5px;color:var(--dim);margin:13px 0 7px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   .sub-label .hint{color:var(--mute);font-size:11.5px}
-  .dimmable{transition:opacity .25s,filter .25s}
-  .dimmable.off{opacity:.35;filter:grayscale(.7);pointer-events:none}
+  .dimmable{transition:opacity .25s}
+  .dimmable.inactive{opacity:.48}
+
+  .exp-pill{
+    font-size:10px;padding:1px 6px;border-radius:999px;margin-left:5px;vertical-align:middle;
+    background:rgba(255,190,92,0.14);border:1px solid rgba(255,190,92,0.35);color:#ffd58a;font-weight:500;
+  }
 
   /* 佩戴 */
-  .wear-row{display:flex;flex-direction:column;gap:9px}
-  .wear{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line-soft)}
-  .wear .ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;background:rgba(255,255,255,0.05);flex:none}
-  .wear .ic svg{width:17px;height:17px;opacity:.85}
+  .wear-row{display:flex;flex-direction:column;gap:8px}
+  .wear{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line-soft)}
+  .wear .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:rgba(255,255,255,0.05);flex:none}
+  .wear .ic svg{width:16px;height:16px;opacity:.85}
   .wear .txt{flex:1;min-width:0}
   .wear .txt b{display:block;font-size:13px;font-weight:600}
   .wear .txt span{font-size:11.5px;color:var(--dim)}
@@ -250,8 +256,8 @@
   .kv:last-child{border-bottom:none}
   .kv .k{color:var(--dim)}
   .kv .v{font-family:ui-monospace,Menlo,monospace;color:var(--txt);text-align:right;word-break:break-all}
-  .adv{margin-top:9px;font-size:11.5px;color:var(--dim);line-height:1.65}
-  details summary{cursor:pointer;color:#cfc7f4;font-size:12.5px;user-select:none;font-weight:600}
+  .adv{margin-top:8px;font-size:11.5px;color:var(--dim);line-height:1.65}
+  details summary{cursor:pointer;color:#cfc7f4;font-size:12px;user-select:none;font-weight:600}
 
   /* 日志 */
   pre.log{
@@ -341,7 +347,7 @@
   <div class="grid">
     <!-- 电量 -->
     <section class="card c-batt">
-      <h2>电量</h2>
+      <h2>电量与设备</h2>
       <div class="batts">
         <div class="batt" id="battL">
           <div class="who">左耳 L</div>
@@ -362,18 +368,22 @@
       <div class="kv" style="margin-top:12px"><span class="k">固件版本</span><span class="v" id="devFirmware">--</span></div>
       <div class="kv"><span class="k">型号 ID</span><span class="v" id="devModel">--</span></div>
       <div class="kv"><span class="k">电量更新</span><span class="v" id="battWhen">--</span></div>
+      <div class="row" style="margin-top:6px;padding-bottom:0">
+        <div class="lbl"><b>查找耳机（0x0120）</b><span>先确认两只耳机已摘下，响铃很大声</span></div>
+        <button class="sm" id="btnFind" disabled>响铃</button>
+      </div>
     </section>
 
-    <!-- 降噪 -->
+    <!-- 降噪（完整 vivo 0x0130 族 + 0x0131 长按循环） -->
     <section class="card c-noise">
-      <h2>降噪控制</h2>
+      <h2>降噪控制 <span class="h2-right" id="noiseModeTag">0x0130 / 0x0230</span></h2>
       <div class="seg" id="noiseSeg">
         <button data-mode="0">深度降噪</button>
         <button data-mode="1">关闭</button>
         <button data-mode="2">通透</button>
       </div>
-      <div class="sub-label">降噪强度 <span class="hint" id="ancHint">（选「降噪」后可调）</span></div>
-      <div class="seg tight dimmable off" id="ancSeg">
+      <div class="sub-label">降噪强度 / 场景 <span class="hint" id="ancHint">（点任意档位将切入「降噪」）</span></div>
+      <div class="seg tight dimmable inactive" id="ancSeg">
         <button data-anc="3">自适应</button>
         <button data-anc="1">轻度</button>
         <button data-anc="0">标准</button>
@@ -382,17 +392,25 @@
         <button data-anc="6">地铁</button>
         <button data-anc="7">公交</button>
       </div>
-      <div class="sub-label">通透效果 <span class="hint" id="transHint">（选「通透」后可调）</span></div>
-      <div class="seg tight dimmable off" id="transSeg">
+      <div class="sub-label">通透模式风格 <span class="hint" id="transHint">（点任意档位将切入「通透」）</span></div>
+      <div class="seg tight dimmable inactive" id="transSeg">
         <button data-trans="1">标准</button>
         <button data-trans="2">人声增强</button>
+      </div>
+      <div class="sub-label">长按耳机柄切换循环 <span class="hint">（0x0131 [05, L, R]，不同于 0x0130）</span></div>
+      <div class="seg tight" id="cycleSeg">
+        <button data-cycle="11">降噪 + 通透 + 关闭</button>
+        <button data-cycle="10">降噪 + 通透</button>
+        <button data-cycle="8">降噪 + 关闭</button>
+        <button data-cycle="9">通透 + 关闭</button>
       </div>
       <div class="adv" id="noiseRaw">当前回读：--</div>
     </section>
 
-    <!-- 音效 -->
+    <!-- 音效（纯音频：DeepX/大师 EQ + 空间音频 + 低延迟游戏） -->
     <section class="card c-eq">
-      <h2>音效 · 大师调音</h2>
+      <h2>音效与听音 <span class="h2-right">0x0118 / 0x0218</span></h2>
+      <div class="sub-label" style="margin-top:0">内置 EQ 预设</div>
       <div class="seg tight" id="eqSeg">
         <button data-eq="0">标准</button>
         <button data-eq="1">清澈人声</button>
@@ -402,24 +420,21 @@
         <button data-eq="11">大师 Hi-Fi</button>
       </div>
       <div class="adv" id="eqRaw">当前回读：--</div>
-      <div class="sub-label" style="margin-top:16px">快捷操作</div>
+
+      <div class="sub-label" style="margin-top:14px">听音特性</div>
       <div class="row">
-        <div class="lbl"><b>查找耳机</b><span>让两只耳机响铃，再点一次停止</span></div>
-        <button class="sm" id="btnFind" disabled>响铃</button>
-      </div>
-      <div class="row">
-        <div class="lbl"><b>佩戴检测</b><span>摘下自动暂停（耳机侧开关）</span></div>
-        <button class="sw" id="swWear" disabled></button>
-      </div>
-      <div class="row">
-        <div class="lbl"><b>低延迟游戏模式</b><span>命令 0x0151，部分固件不响应</span></div>
+        <div class="lbl"><b>低延迟游戏模式</b><span>0x0151 / 0x0251，部分固件不回包</span></div>
         <button class="sw" id="swGame" disabled></button>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>空间音频<span class="exp-pill">APK推断·待实测</span></b><span>0x0139 / 0x0239，按能力矩阵声明预置</span></div>
+        <button class="sw" id="swSpatial" disabled></button>
       </div>
     </section>
 
-    <!-- 佩戴 -->
+    <!-- 佩戴状态与检测菜单（0x020D 实时佩戴 + 0x0103 佩戴检测开关） -->
     <section class="card c-wear">
-      <h2>佩戴状态</h2>
+      <h2>佩戴状态与检测 <span class="h2-right"><button class="sm" id="btnWearRefresh" disabled style="padding:3px 9px;font-size:11px">刷新</button></span></h2>
       <div class="wear-row">
         <div class="wear">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 17V9a5 5 0 0 1 10 0v8"/><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="17.5" r="2.5"/></svg></div>
@@ -432,23 +447,27 @@
           <span class="pill out" id="wearR">--</span>
         </div>
       </div>
-      <div class="adv" id="wearRaw">flags：--</div>
-      <details style="margin-top:12px">
-        <summary>位定义说明</summary>
+      <div class="adv" id="wearRaw">0x820D flags：--</div>
+      <div class="row" style="margin-top:8px;padding-bottom:2px">
+        <div class="lbl"><b>佩戴检测（摘下自动暂停）</b><span>0x0103 / 0x0203 · 开关状态，非实时位置</span></div>
+        <button class="sw" id="swWear" disabled></button>
+      </div>
+      <details style="margin-top:8px">
+        <summary>两套佩戴帧 & 位定义</summary>
         <div class="adv" style="margin-top:6px">
-          bit0 左耳在盒 · bit1 右耳在盒 · bit2 左耳佩戴 · bit3 右耳佩戴。<br>
-          两位全为 0 表示已摘下（在桌上）；<code>0x0C</code> = 两耳同时佩戴。
+          <b>0x020D</b> = 实时位置：bit0 左在盒 · bit1 右在盒 · bit2 左佩戴 · bit3 右佩戴（过渡态同时置位时「佩戴」优先于「在盒」，<code>0x0C</code> = 双耳佩戴）。<br>
+          <b>0x0203 / 0x0103</b> = 摘下自动暂停开关（与 0x020D 完全不同）。
         </div>
       </details>
     </section>
 
     <!-- 多连接 -->
     <section class="card c-multi">
-      <h2>多设备连接</h2>
+      <h2>多设备连接 <span class="h2-right">0x0249 / 0x014A</span></h2>
       <div class="dev-list" id="devList"><div class="empty">未连接</div></div>
       <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center">
         <button class="sm" id="btnMultiRefresh" disabled>刷新列表</button>
-        <span class="adv" style="margin:0">切换 = 下发全量表（0x014A）</span>
+        <span class="adv" style="margin:0">切换 = 全量下发整张设备表（0x014A）</span>
       </div>
     </section>
 
@@ -458,7 +477,7 @@
       <div class="kv"><span class="k">GATT 服务</span><span class="v">00001100…a5a5</span></div>
       <div class="kv"><span class="k">写特征</span><span class="v" id="infoWrite">00001101（withoutRsp）</span></div>
       <div class="kv"><span class="k">通知特征</span><span class="v">00001102</span></div>
-      <div class="kv"><span class="k">协议</span><span class="v">GAIA v4 · vendor 0x001B</span></div>
+      <div class="kv"><span class="k">协议</span><span class="v">vivo GAIA · vendor 0x001B</span></div>
       <div class="kv"><span class="k">收 / 发帧数</span><span class="v" id="infoStats">0 / 0</span></div>
       <div class="adv">
         音频走经典蓝牙，控制走 BLE，互不冲突；但手机上的「vivo耳机」App 占着 GATT 时网页会连不上，先后台划掉它。
@@ -488,7 +507,7 @@
 (() => {
   'use strict';
 
-  /* ========== 协议常量 ========== */
+  /* ========== 协议常量（vivo GAIA · GATT 裸帧） ========== */
   const SVC  = '00001100-d102-11e1-9b23-00025b00a5a5';
   const CH_W = '00001101-d102-11e1-9b23-00025b00a5a5';
   const CH_N = '00001102-d102-11e1-9b23-00025b00a5a5';
@@ -499,7 +518,9 @@
     HANDSHAKE: 0x0300,
     BATTERY:   0x0207,
     NOISE_Q:   0x0230, NOISE_W: 0x0130,
+    CYCLE_Q:   0x0231, CYCLE_W: 0x0131,
     EQ_Q:      0x0218, EQ_W:    0x0118,
+    SPATIAL_Q: 0x0239, SPATIAL_W: 0x0139,
     FIND:      0x0120,
     WEAR_SW_Q: 0x0203, WEAR_SW_W: 0x0103,
     WEAR_Q:    0x020D,
@@ -511,22 +532,24 @@
     TELEMETRY: 0x8224
   };
 
-  const ANC_LABEL = {3:'自适应',1:'轻度',0:'标准',2:'深度',5:'飞机',6:'地铁',7:'公交'};
-  const EQ_LABEL  = {0:'标准',1:'清澈人声',2:'超重低音',3:'清亮高音',5:'悠扬听书',11:'大师 Hi-Fi'};
+  const ANC_LABEL   = {3:'自适应',1:'轻度',0:'标准',2:'深度',5:'飞机',6:'地铁',7:'公交'};
+  const EQ_LABEL    = {0:'标准',1:'清澈人声',2:'超重低音',3:'清亮高音',5:'悠扬听书',11:'大师 Hi-Fi'};
   const NOISE_LABEL = {0:'深度降噪',1:'关闭',2:'通透'};
+  const CYCLE_LABEL = {0x0B:'降噪+通透+关闭',0x0A:'降噪+通透',0x08:'降噪+关闭',0x09:'通透+关闭',0xFF:'无'};
 
   /* ========== 状态 ========== */
   const S = {
     device:null, server:null, chW:null, chN:null,
-    connected:false, connecting:false,
-    mode:null, anc:null, trans:null,
-    eq:null, wearFlags:null, wearSw:null, game:null,
+    connected:false,
+    battL:null, battR:null, battC:null,
+    mode:null, anc:null, trans:null, cycleL:null, cycleR:null,
+    eq:null, spatial:null, game:null,
+    wearFlags:null, wearSw:null,
     firmware:null, model:null,
     multi:[],
     pending:new Map(),
     tx:0, rx:0,
     findAll:false,
-    lastBatt:0,
     timer:null
   };
 
@@ -534,8 +557,9 @@
   const el = {
     dot:$('dot'), statusText:$('statusText'), btnConnect:$('btnConnect'), btnDisconnect:$('btnDisconnect'),
     banner:$('banner'), log:$('log'), rawCmd:$('rawCmd'), btnRaw:$('btnRaw'), btnClearLog:$('btnClearLog'),
-    btnFind:$('btnFind'), swWear:$('swWear'), swGame:$('swGame'), btnMultiRefresh:$('btnMultiRefresh'),
-    noiseSeg:$('noiseSeg'), ancSeg:$('ancSeg'), transSeg:$('transSeg'), eqSeg:$('eqSeg'),
+    btnFind:$('btnFind'), swWear:$('swWear'), swGame:$('swGame'), swSpatial:$('swSpatial'),
+    btnWearRefresh:$('btnWearRefresh'), btnMultiRefresh:$('btnMultiRefresh'),
+    noiseSeg:$('noiseSeg'), ancSeg:$('ancSeg'), transSeg:$('transSeg'), cycleSeg:$('cycleSeg'), eqSeg:$('eqSeg'),
     noiseRaw:$('noiseRaw'), eqRaw:$('eqRaw'), wearRaw:$('wearRaw'), devList:$('devList'),
     devFirmware:$('devFirmware'), devModel:$('devModel'), battWhen:$('battWhen'),
     infoStats:$('infoStats'), infoWrite:$('infoWrite'),
@@ -547,6 +571,10 @@
   const hex = (u8) => Array.from(u8).map(hex2).join(' ');
   const nowStr = () => { const d=new Date(); return `${hex2(d.getHours())}:${hex2(d.getMinutes())}:${hex2(d.getSeconds())}`; };
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
 
   function banner(msg, kind){
     el.banner.textContent = msg;
@@ -571,6 +599,12 @@
   }
 
   function updateStats(){ el.infoStats.textContent = `${S.rx} / ${S.tx}`; }
+
+  function needConnect(){
+    if (S.connected) return true;
+    banner('先点右上角「连接耳机」。', 'warn');
+    return false;
+  }
 
   /* ========== 帧编解码（GATT 裸帧：vendor2 + cmd2 + payload） ========== */
   function encodeFrame(vendor, cmd, payload){
@@ -656,8 +690,8 @@
     const cmd = (b[2] << 8) | b[3];
     const payload = b.slice(4);
 
-    // 优先按命令号匹配；部分固件只推 report 不回 ack，这里做一次语义兜底
-    const ALIAS = { 0x8230: 0x0130, 0x8218: 0x0118, 0x8203: 0x0103, 0x8251: 0x0151, 0x8249: 0x0249 };
+    // 优先按命令号匹配；部分固件只推 report 不回 ack，做语义兜底
+    const ALIAS = { 0x8230:0x0130, 0x8231:0x0131, 0x8218:0x0118, 0x8239:0x0139, 0x8203:0x0103, 0x8251:0x0151, 0x8249:0x0249 };
     const base = cmd & 0x7fff;
     const key = S.pending.has(base) ? base : (ALIAS[cmd] && S.pending.has(ALIAS[cmd]) ? ALIAS[cmd] : null);
     if (key !== null) {
@@ -666,24 +700,52 @@
       clearTimeout(pend.timer);
       pend.resolve({ vendor, cmd, payload });
     }
-    handleFrame(cmd, payload);
+    if (vendor === VENDOR_VIVO) handleFrame(cmd, payload);
   }
 
   function handleFrame(cmd, p){
     switch (cmd) {
-      case 0x8207: return renderBattery(parseBattery(p));
-      case 0x8230: case 0x8130: return renderNoise(parseNoise(p));
-      case 0x8218: case 0x8118: return renderEq(p[1] !== undefined ? p[1] : p[0]);
-      case 0x820D: return renderWear(p[1] !== undefined ? p[1] : p[0]);
-      case 0x8249: return renderMulti(parseMulti(p));
-      case 0x8203:
-        if (p.length >= 2) { S.wearSw = !!p[p.length-1]; renderSwitches(); }
+      case 0x8207: {
+        const b = parseBattery(p); if (b) renderBattery(b);
         return;
-      case 0x8103: return;
+      }
+      case 0x8230: case 0x8130: {
+        const n = parseNoise(p); if (n) renderNoise(n);
+        return;
+      }
+      case 0x8231: case 0x8131: {
+        const c = parseNoiseCycle(p); if (c) renderNoiseCycle(c);
+        return;
+      }
+      case 0x8218: case 0x8118: {
+        const eq = parseEq(p); if (eq !== null) renderEq(eq);
+        return;
+      }
+      case 0x8239: case 0x8139: {
+        const sp = parseBoolFlag(p);
+        if (sp !== null) { S.spatial = sp; renderSwitches(); }
+        return;
+      }
+      case 0x820D: {
+        const f = parseWearFlags(p); if (f !== null) renderWear(f);
+        return;
+      }
+      case 0x8203: case 0x8103: {
+        const sw = parseBoolFlag(p);
+        if (sw !== null) { S.wearSw = sw; renderSwitches(); }
+        return;
+      }
+      case 0x8251: case 0x8151: {
+        const gm = parseBoolFlag(p);
+        if (gm !== null) { S.game = gm; renderSwitches(); }
+        return;
+      }
+      case 0x8249: {
+        const ml = parseMulti(p); if (ml) renderMulti(ml);
+        return;
+      }
       case 0x821C: return renderFirmware(p);
       case 0x821B: return renderModel(p);
-      case 0x8251: if (p.length >= 2) { S.game = !!p[p.length-1]; renderSwitches(); } return;
-      case 0x8151: return;
       case 0x8509: return respondTime();
       case 0x8224: return absorbTelemetry(p);
     }
@@ -701,39 +763,80 @@
   function absorbTelemetry(p){
     try {
       const s = new TextDecoder('utf-8', {fatal:false}).decode(p);
-      const i = s.indexOf('{');
-      if (i < 0) return;
-      const obj = JSON.parse(s.slice(i));
-      if (obj && obj.C) log('sy', `埋点电量 ${obj.C}`);
+      const i = s.indexOf('{'), j = s.lastIndexOf('}');
+      if (i < 0 || j <= i) return;
+      const obj = JSON.parse(s.slice(i, j + 1));
+      if (obj && typeof obj.V === 'string' && obj.V.indexOf('.') >= 0 && !S.firmware) {
+        const clean = obj.V.split('_')[0];
+        if (clean && clean !== '6.55.35') { S.firmware = clean; el.devFirmware.textContent = clean; }
+      }
+      if (obj && typeof obj.C === 'string' && obj.C.indexOf('_') >= 0) {
+        log('sy', `埋点电量 ${obj.C}`);
+        const parts = obj.C.split('_').map(x => parseInt(x, 10));
+        if (parts.length === 2 && S.battL === null && S.battR === null &&
+            parts[0] > 0 && parts[0] <= 100 && parts[1] > 0 && parts[1] <= 100) {
+          renderBattery({ l: parts[0], r: parts[1], c: S.battC, chgL:false, chgR:false, chgC:false });
+        }
+      }
     } catch (_) {}
   }
 
-  /* ========== 解析 ========== */
+  /* ========== 解析（严格校验 status === 0，不把错码/短 ACK 当状态值） ========== */
   function parseBattery(p){
+    if (!p || p.length < 5 || p[0] !== 0) return null;
     return {
-      l: p[1] !== undefined && p[1] <= 100 ? p[1] : null,
-      r: p[2] !== undefined && p[2] <= 100 ? p[2] : null,
-      c: p[3] !== undefined && p[3] <= 100 ? p[3] : null,
+      l: p[1] <= 100 ? p[1] : null,
+      r: p[2] <= 100 ? p[2] : null,
+      c: p[3] <= 100 ? p[3] : null,
       chgL: !!(p[4] & 1), chgR: !!(p[4] & 2), chgC: !!(p[4] & 4)
     };
   }
 
   function parseNoise(p){
+    if (!p || p.length < 2 || p[0] !== 0 || p[1] > 2) return null;
     return {
-      mode:  p[1] !== undefined ? p[1] : null,
-      anc:   p[2] !== undefined ? p[2] : null,
-      trans: p[3] !== undefined ? p[3] : null
+      mode:  p[1],
+      anc:   p.length > 2 ? p[2] : null,
+      trans: p.length > 3 ? p[3] : null
     };
   }
 
+  function parseNoiseCycle(p){
+    // [00][05][L][R]
+    if (!p || p.length < 4 || p[0] !== 0 || p[1] !== 0x05) return null;
+    return { left: p[2], right: p[3] };
+  }
+
+  function parseEq(p){
+    // [00][eq]；若为 1 字节纯 ACK [00]，返回 null 交由回读确认，决不误判成 0x00 标准
+    if (!p || p.length < 2 || p[0] !== 0) return null;
+    return p[1];
+  }
+
+  function parseWearFlags(p){
+    // [00][flags]
+    if (!p || p.length < 2 || p[0] !== 0) return null;
+    return p[1];
+  }
+
+  function parseBoolFlag(p){
+    // [00][0/1]
+    if (!p || p.length < 2 || p[0] !== 0) return null;
+    if (p[1] !== 0 && p[1] !== 1) return null;
+    return p[1] === 1;
+  }
+
   function parseMulti(p){
+    if (!p || p.length < 2 || p[0] !== 0) return null;
     const out = [];
-    const count = p[1] || 0;
+    const count = p[1];
     let i = 2;
-    for (let k = 0; k < count && i + 11 <= p.length; k++) {
+    for (let k = 0; k < count; k++) {
+      if (i + 11 > p.length) return null;
       const mac = Array.from(p.slice(i, i+6)).map(hex2).join(':');
       const state = p[i+9];
       const nlen = p[i+10];
+      if (i + 11 + nlen > p.length) return null;
       const rawName = p.slice(i+11, i+11+nlen);
       let name = '';
       try { name = new TextDecoder('utf-8').decode(rawName); } catch(_) { name = hex(rawName); }
@@ -764,14 +867,22 @@
   }
 
   function renderBattery(b){
+    S.battL = b.l; S.battR = b.r; S.battC = b.c;
     paintBatt('battL', b.l, b.chgL);
     paintBatt('battR', b.r, b.chgR);
     paintBatt('battC', b.c, b.chgC);
-    S.lastBatt = Date.now();
     el.battWhen.textContent = nowStr().slice(0,5);
   }
 
+  function refreshNoiseLine(){
+    const cyc = S.cycleL !== null
+      ? ` · 长按=${CYCLE_LABEL[S.cycleL] || '0x'+hex2(S.cycleL)}${S.cycleR !== null && S.cycleR !== S.cycleL ? ' / 右='+(CYCLE_LABEL[S.cycleR]||'0x'+hex2(S.cycleR)) : ''}`
+      : '';
+    el.noiseRaw.textContent = `当前回读：mode=${S.mode ?? '--'} ${NOISE_LABEL[S.mode] || ''} · 强度=${S.anc ?? '--'} ${ANC_LABEL[S.anc] || ''} · 通透=${S.trans ?? '--'}${cyc}`;
+  }
+
   function renderNoise(n){
+    if (!n) return;
     S.mode = n.mode;
     if (n.anc !== null && n.anc !== undefined) S.anc = n.anc;
     if (n.trans !== null && n.trans !== undefined) S.trans = n.trans;
@@ -781,18 +892,28 @@
     });
     const ancOn = S.mode === 0;
     const transOn = S.mode === 2;
-    el.ancSeg.classList.toggle('off', !ancOn);
-    el.transSeg.classList.toggle('off', !transOn);
+    el.ancSeg.classList.toggle('inactive', !ancOn);
+    el.transSeg.classList.toggle('inactive', !transOn);
     el.ancSeg.querySelectorAll('button').forEach(b => {
       b.classList.toggle('active', Number(b.dataset.anc) === S.anc);
     });
     el.transSeg.querySelectorAll('button').forEach(b => {
       b.classList.toggle('active', Number(b.dataset.trans) === S.trans);
     });
-    el.noiseRaw.textContent = `当前回读：mode=${S.mode ?? '--'} ${NOISE_LABEL[S.mode] || ''} · ANC=${S.anc ?? '--'} ${ANC_LABEL[S.anc] || ''} · 通透=${S.trans ?? '--'}`;
-    $('ancHint').textContent = ancOn ? '' : '（选「降噪」后可调）';
-    $('transHint').textContent = transOn ? '' : '（选「通透」后可调）';
+    $('ancHint').textContent = ancOn ? '（当前生效）' : '（点任意档位将切入「降噪」）';
+    $('transHint').textContent = transOn ? '（当前生效）' : '（点任意档位将切入「通透」）';
+    refreshNoiseLine();
     syncKomi();
+  }
+
+  function renderNoiseCycle(c){
+    if (!c) return;
+    S.cycleL = c.left;
+    S.cycleR = c.right;
+    el.cycleSeg.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.cycle) === c.left && c.left === c.right);
+    });
+    refreshNoiseLine();
   }
 
   function renderEq(code){
@@ -809,40 +930,47 @@
     if (flags === null || flags === undefined) return;
     S.wearFlags = flags;
     const lBox = !!(flags & 0x01), rBox = !!(flags & 0x02);
-    const lIn = !!(flags & 0x04), rIn = !!(flags & 0x08);
-    setOneWear(el.wearL, el.wearLSub, lBox, lIn);
-    setOneWear(el.wearR, el.wearRSub, rBox, rIn);
-    el.wearRaw.textContent = `flags：0x${hex2(flags)} · 在盒 L/R=${lBox?1:0}/${rBox?1:0} · 佩戴 L/R=${lIn?1:0}/${rIn?1:0}`;
+    const lIn  = !!(flags & 0x04), rIn  = !!(flags & 0x08);
+    // 真机过渡态可能同时置位：佩戴中 (worn) 优先于在盒 (in_case)
+    setOneWear(el.wearL, el.wearLSub, lIn, lBox);
+    setOneWear(el.wearR, el.wearRSub, rIn, rBox);
+    el.wearRaw.textContent = `0x820D flags：0x${hex2(flags)} · 佩戴 L/R=${lIn?1:0}/${rIn?1:0} · 在盒 L/R=${lBox?1:0}/${rBox?1:0}`;
   }
 
-  function setOneWear(pill, sub, inBox, worn){
+  function setOneWear(pill, sub, worn, inBox){
     pill.className = 'pill';
-    if (inBox) { pill.textContent = '在盒'; pill.classList.add('box'); sub.textContent = '充电盒内'; }
-    else if (worn) { pill.textContent = '佩戴中'; pill.classList.add('in'); sub.textContent = '已戴上'; }
+    if (worn) { pill.textContent = '佩戴中'; pill.classList.add('in'); sub.textContent = '已戴上'; }
+    else if (inBox) { pill.textContent = '在盒'; pill.classList.add('box'); sub.textContent = '充电盒内'; }
     else { pill.textContent = '已摘下'; pill.classList.add('out'); sub.textContent = '不在耳上'; }
   }
 
   function renderFirmware(p){
-    if (p.length >= 7 && p[2] <= 99 && p[5] <= 99 && p[6] <= 99) {
+    if (!p || !p.length) return;
+    const printable = p.filter(b => b === 0x2E || (b >= 0x20 && b <= 0x7E)).length;
+    const mostlyText = printable * 2 >= p.length;
+    if (p[0] === 0 && p.length >= 7 && !mostlyText && p[2] <= 99 && p[5] <= 99 && p[6] <= 99) {
       S.firmware = `${p[2]}.${p[5]}.${p[6]}`;
-    } else if (p.length >= 4) {
-      S.firmware = '0x' + hex(p.slice(1));
     } else {
-      S.firmware = '--';
+      const slice = (p[0] === 0 && p.length >= 3) ? p.slice(2) : p;
+      const txt = new TextDecoder('utf-8', {fatal:false}).decode(slice).replace(/[\x00\s]+$/g, '');
+      if (txt && /^[\x20-\x7E]+$/.test(txt)) {
+        S.firmware = txt.split('_')[0];
+      } else {
+        S.firmware = '0x' + hex(p);
+      }
     }
     el.devFirmware.textContent = S.firmware;
   }
 
   function modelName(id){
-    // 只写有据可查的：192 是 TWS 5（DPD2523_BASE）。203 疑似 HiFi，未真机确认就标"疑似"。
     if (id === 192) return 'TWS 5 / DPD2523_BASE';
     if (id === 203) return '疑似 TWS 5 HiFi（待实测）';
     return '';
   }
 
   function renderModel(p){
-    if (!p.length) return;
-    const id = p.length >= 2 ? p[1] : p[0];
+    if (!p || !p.length) return;
+    const id = p.length >= 2 && p[0] === 0 ? p[1] : p[0];
     S.model = id;
     el.devModel.textContent = `0x${hex2(id)} (${id}) ${modelName(id)}`.trim();
   }
@@ -850,6 +978,7 @@
   function renderSwitches(){
     el.swWear.classList.toggle('on', !!S.wearSw);
     el.swGame.classList.toggle('on', !!S.game);
+    el.swSpatial.classList.toggle('on', !!S.spatial);
   }
 
   function renderMulti(list){
@@ -872,13 +1001,9 @@
     });
   }
 
-  function escapeHtml(s){
-    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
-
   /* ========== 动作 ========== */
   async function setNoise(mode, anc, trans){
-    if (!S.connected) return;
+    if (!needConnect()) return;
     const payload = [mode, anc !== undefined ? anc : (S.anc ?? 3), trans !== undefined ? trans : (S.trans ?? 1)];
     let acked = false;
     try {
@@ -886,7 +1011,8 @@
       const r = await request(VENDOR_VIVO, CMD.NOISE_W, payload, 1800);
       acked = true;
       log('sy', `降噪设置 ACK：${hex(r.payload)}`);
-      renderNoise({ mode: payload[0], anc: payload[1], trans: payload[2] });
+      const parsed = parseNoise(r.payload);
+      renderNoise(parsed || { mode: payload[0], anc: payload[1], trans: payload[2] });
     } catch (e) {
       log('er', '降噪设置无回包，改走回读确认：' + e.message);
     }
@@ -894,38 +1020,63 @@
     const q = await request(VENDOR_VIVO, CMD.NOISE_Q, [0x00], 1500).catch(() => null);
     if (q) {
       const n = parseNoise(q.payload);
-      renderNoise(n);
-      if (n.mode === payload[0]) {
-        if (!acked) log('sy', '回读确认：模式已生效（固件静默接受，无 ACK）');
-      } else {
-        banner(`模式没变（期望 ${NOISE_LABEL[payload[0]] || payload[0]}，回读 ${NOISE_LABEL[n.mode] || n.mode}）：这副固件可能不接受该 payload 形态，用命令台试 0130 ${hex2(payload[0])} ${hex2(payload[1])} ${hex2(payload[2])}`, 'err');
+      if (n) {
+        renderNoise(n);
+        if (n.mode === payload[0]) {
+          if (!acked) log('sy', '回读确认：模式已生效（固件静默接受，无 ACK）');
+        } else {
+          banner(`模式没变（期望 ${NOISE_LABEL[payload[0]] || payload[0]}，回读 ${NOISE_LABEL[n.mode] || n.mode}）：这副固件可能不接受该 payload 形态，用命令台试 0130 ${hex2(payload[0])} ${hex2(payload[1])} ${hex2(payload[2])}`, 'err');
+        }
       }
     } else if (!acked) {
+      refreshNoiseLine();
       banner('降噪设置既没 ACK 也读不回状态：确认耳机还在连接中，或换用命令台。', 'err');
     }
   }
 
+  async function setNoiseCycle(code){
+    if (!needConnect()) return;
+    try {
+      const r = await request(VENDOR_VIVO, CMD.CYCLE_W, [0x05, code, code], 1800);
+      log('sy', `长按循环 ACK：${hex(r.payload)}`);
+      const parsed = parseNoiseCycle(r.payload);
+      renderNoiseCycle(parsed || { left: code, right: code });
+    } catch (e) {
+      log('er', '长按循环无回包，改走回读确认：' + e.message);
+    }
+    await sleep(240);
+    const q = await request(VENDOR_VIVO, CMD.CYCLE_Q, [0x05], 1400).catch(() => null);
+    if (q) {
+      const c = parseNoiseCycle(q.payload);
+      if (c) renderNoiseCycle(c);
+    }
+  }
+
   async function setEq(code){
-    if (!S.connected) return;
+    if (!needConnect()) return;
     try {
       const r = await request(VENDOR_VIVO, CMD.EQ_W, [code], 1800);
       log('sy', `音效 ACK：${hex(r.payload)}`);
-      renderEq(code);
+      const eq = parseEq(r.payload);
+      if (eq !== null) renderEq(eq);
     } catch (e) {
       log('er', '音效设置无回包，改走回读确认');
     }
     await sleep(260);
     const q = await request(VENDOR_VIVO, CMD.EQ_Q, [], 1400).catch(() => null);
     if (q) {
-      const cur = q.payload[1] ?? q.payload[0];
-      renderEq(cur);
-      if (cur !== code) banner(`音效没切过去：回读 0x${hex2(cur)} ${EQ_LABEL[cur] || '未知档位'}，这副耳机可能不支持该档位`, 'err');
+      const cur = parseEq(q.payload);
+      if (cur !== null) {
+        renderEq(cur);
+        if (cur !== code) banner(`音效没切过去：回读 0x${hex2(cur)} ${EQ_LABEL[cur] || '未知档位'}，这副耳机可能不支持该档位`, 'err');
+      }
     }
   }
 
   async function toggleFind(){
-    if (!S.connected) return;
+    if (!needConnect()) return;
     const ringing = el.btnFind.dataset.on === '1';
+    if (!ringing && !window.confirm('确认两只耳机都已经从耳朵上摘下？查找响铃音量很大。')) return;
     try {
       await request(VENDOR_VIVO, CMD.FIND, [ringing ? 0 : 1], 1500);
       el.btnFind.dataset.on = ringing ? '0' : '1';
@@ -934,29 +1085,68 @@
     } catch (e) { banner('查找耳机无响应：' + e.message, 'err'); }
   }
 
+  async function refreshWear(){
+    if (!needConnect()) return;
+    try {
+      const r = await request(VENDOR_VIVO, CMD.WEAR_Q, [], 1500);
+      const f = parseWearFlags(r.payload);
+      if (f !== null) renderWear(f);
+    } catch (e) {
+      banner('刷新佩戴状态超时：' + e.message, 'err');
+    }
+  }
+
   async function toggleWear(){
-    if (!S.connected) return;
+    if (!needConnect()) return;
     const target = !S.wearSw;
     try {
       await request(VENDOR_VIVO, CMD.WEAR_SW_W, [target ? 1 : 0], 1500);
-      S.wearSw = target; renderSwitches();
-    } catch (e) { banner('佩戴检测开关无响应：' + e.message, 'err'); }
+    } catch (e) { log('er', '佩戴检测开关无 ACK，尝试回读：' + e.message); }
+    await sleep(220);
+    const q = await request(VENDOR_VIVO, CMD.WEAR_SW_Q, [], 1400).catch(() => null);
+    if (q) {
+      const sw = parseBoolFlag(q.payload);
+      if (sw !== null) { S.wearSw = sw; renderSwitches(); return; }
+    }
+    banner('佩戴检测开关未确认生效：' + (S.wearSw === target ? '' : '回读无响应'), 'err');
   }
 
   async function toggleGame(){
-    if (!S.connected) return;
+    if (!needConnect()) return;
     const target = !S.game;
     try {
       await request(VENDOR_VIVO, CMD.GAME_W, [target ? 1 : 0], 1500);
-      S.game = target; renderSwitches();
-    } catch (e) { banner('游戏模式无响应（部分固件不实现 0x0151）', 'err'); }
+    } catch (e) { log('er', '游戏模式无 ACK，尝试回读：' + e.message); }
+    await sleep(220);
+    const q = await request(VENDOR_VIVO, CMD.GAME_Q, [], 1400).catch(() => null);
+    if (q) {
+      const gm = parseBoolFlag(q.payload);
+      if (gm !== null) { S.game = gm; renderSwitches(); return; }
+    }
+    banner('游戏模式无响应（部分固件不实现 0x0151）', 'err');
+  }
+
+  async function toggleSpatial(){
+    if (!needConnect()) return;
+    const target = !S.spatial;
+    try {
+      await request(VENDOR_VIVO, CMD.SPATIAL_W, [target ? 1 : 0], 1500);
+    } catch (e) { log('er', '空间音频无 ACK，尝试回读：' + e.message); }
+    await sleep(220);
+    const q = await request(VENDOR_VIVO, CMD.SPATIAL_Q, [], 1400).catch(() => null);
+    if (q) {
+      const sp = parseBoolFlag(q.payload);
+      if (sp !== null) { S.spatial = sp; renderSwitches(); return; }
+    }
+    banner('空间音频 0x0139/0x0239 未回包（APK 推断命令，可能结构不同或固件未开放）', 'warn');
   }
 
   async function refreshMulti(){
-    if (!S.connected) return;
+    if (!needConnect()) return;
     try {
       const r = await request(VENDOR_VIVO, CMD.MULTI_Q, [], 1600);
-      renderMulti(parseMulti(r.payload));
+      const ml = parseMulti(r.payload);
+      if (ml) renderMulti(ml);
     } catch (e) {
       el.devList.innerHTML = '<div class="empty">查询超时：这副耳机可能不支持多连接查询</div>';
       log('er', '多连接查询超时');
@@ -964,7 +1154,7 @@
   }
 
   async function switchTo(target){
-    if (!S.connected) return;
+    if (!needConnect()) return;
     const payload = [];
     S.multi.forEach(d => {
       const state = d.mac === target.mac ? 2 : (d.state === 2 ? 1 : d.state);
@@ -1008,8 +1198,10 @@
       el.btnDisconnect.disabled = false;
       el.btnRaw.disabled = false;
       el.btnFind.disabled = false;
+      el.btnWearRefresh.disabled = false;
       el.swWear.disabled = false;
       el.swGame.disabled = false;
+      el.swSpatial.disabled = false;
       el.btnMultiRefresh.disabled = false;
       el.infoWrite.textContent = (S.chW.properties && S.chW.properties.writeWithoutResponse)
         ? '00001101（withoutRsp ✓）' : '00001101（withRsp 降级）';
@@ -1053,15 +1245,17 @@
 
   async function bootstrap(){
     const steps = [
-      ['电量', () => request(VENDOR_VIVO, CMD.BATTERY, [], 1500).then(r => renderBattery(parseBattery(r.payload)))],
-      ['降噪', () => request(VENDOR_VIVO, CMD.NOISE_Q, [0x00], 1500).then(r => renderNoise(parseNoise(r.payload)))],
-      ['音效', () => request(VENDOR_VIVO, CMD.EQ_Q, [], 1500).then(r => renderEq(r.payload[1] ?? r.payload[0]))],
-      ['佩戴', () => request(VENDOR_VIVO, CMD.WEAR_Q, [], 1500).then(r => renderWear(r.payload[1] ?? r.payload[0]))],
+      ['电量', () => request(VENDOR_VIVO, CMD.BATTERY, [], 1500).then(r => { const b=parseBattery(r.payload); if(b) renderBattery(b); })],
+      ['降噪', () => request(VENDOR_VIVO, CMD.NOISE_Q, [0x00], 1500).then(r => { const n=parseNoise(r.payload); if(n) renderNoise(n); })],
+      ['长按循环', () => request(VENDOR_VIVO, CMD.CYCLE_Q, [0x05], 1200).then(r => { const c=parseNoiseCycle(r.payload); if(c) renderNoiseCycle(c); })],
+      ['音效', () => request(VENDOR_VIVO, CMD.EQ_Q, [], 1500).then(r => { const eq=parseEq(r.payload); if(eq!==null) renderEq(eq); })],
+      ['佩戴状态', () => request(VENDOR_VIVO, CMD.WEAR_Q, [], 1500).then(r => { const f=parseWearFlags(r.payload); if(f!==null) renderWear(f); })],
+      ['佩戴检测开关', () => request(VENDOR_VIVO, CMD.WEAR_SW_Q, [], 1200).then(r => { const sw=parseBoolFlag(r.payload); if(sw!==null){ S.wearSw=sw; renderSwitches(); } })],
       ['固件', () => request(VENDOR_VIVO, CMD.FIRMWARE, [], 1500).then(r => renderFirmware(r.payload))],
       ['型号', () => request(VENDOR_VIVO, CMD.MODEL, [], 1500).then(r => renderModel(r.payload))],
-      ['佩戴检测', () => request(VENDOR_VIVO, CMD.WEAR_SW_Q, [], 1200).then(r => { if (r.payload.length >= 2) { S.wearSw = !!r.payload[r.payload.length-1]; renderSwitches(); } })],
-      ['游戏模式', () => request(VENDOR_VIVO, CMD.GAME_Q, [], 1200).then(r => { if (r.payload.length >= 2) { S.game = !!r.payload[r.payload.length-1]; renderSwitches(); } })],
-      ['多连接', () => request(VENDOR_VIVO, CMD.MULTI_Q, [], 1500).then(r => renderMulti(parseMulti(r.payload)))]
+      ['游戏模式', () => request(VENDOR_VIVO, CMD.GAME_Q, [], 1200).then(r => { const gm=parseBoolFlag(r.payload); if(gm!==null){ S.game=gm; renderSwitches(); } })],
+      ['空间音频', () => request(VENDOR_VIVO, CMD.SPATIAL_Q, [], 1100).then(r => { const sp=parseBoolFlag(r.payload); if(sp!==null){ S.spatial=sp; renderSwitches(); } })],
+      ['多连接', () => request(VENDOR_VIVO, CMD.MULTI_Q, [], 1500).then(r => { const ml=parseMulti(r.payload); if(ml) renderMulti(ml); })]
     ];
     for (const [name, fn] of steps) {
       try { await fn(); }
@@ -1074,8 +1268,12 @@
     S.timer = setInterval(async () => {
       if (!S.connected) return;
       try {
-        const r = await request(VENDOR_VIVO, CMD.BATTERY, [], 1500);
-        renderBattery(parseBattery(r.payload));
+        const b = await request(VENDOR_VIVO, CMD.BATTERY, [], 1500);
+        const pb = parseBattery(b.payload); if (pb) renderBattery(pb);
+      } catch (_) {}
+      try {
+        const w = await request(VENDOR_VIVO, CMD.WEAR_Q, [], 1400);
+        const f = parseWearFlags(w.payload); if (f !== null) renderWear(f);
       } catch (_) {}
     }, 15000);
   }
@@ -1097,13 +1295,16 @@
     stopPolling();
     S.connected = false;
     S.chW = S.chN = null; S.server = null;
+    S.battL = S.battR = S.battC = null;
     S.pending.forEach(p => { clearTimeout(p.timer); p.reject(new Error('已断开')); });
     S.pending.clear();
     el.btnDisconnect.disabled = true;
     el.btnRaw.disabled = true;
     el.btnFind.disabled = true;
+    el.btnWearRefresh.disabled = true;
     el.swWear.disabled = true;
     el.swGame.disabled = true;
+    el.swSpatial.disabled = true;
     el.btnMultiRefresh.disabled = true;
     ['battL','battR','battC'].forEach(id => {
       const box = $(id); box.classList.add('stale');
@@ -1114,7 +1315,7 @@
   }
 
   async function sendRaw(){
-    if (!S.connected) return;
+    if (!needConnect()) return;
     try {
       const bytes = parseHexInput(el.rawCmd.value.trim());
       log('sy', '手动发送：' + hex(bytes));
@@ -1131,8 +1332,10 @@
   el.btnRaw.addEventListener('click', sendRaw);
   el.rawCmd.addEventListener('keydown', e => { if (e.key === 'Enter') sendRaw(); });
   el.btnFind.addEventListener('click', toggleFind);
+  el.btnWearRefresh.addEventListener('click', refreshWear);
   el.swWear.addEventListener('click', toggleWear);
   el.swGame.addEventListener('click', toggleGame);
+  el.swSpatial.addEventListener('click', toggleSpatial);
   el.btnMultiRefresh.addEventListener('click', refreshMulti);
 
   el.noiseSeg.addEventListener('click', e => {
@@ -1140,12 +1343,16 @@
     setNoise(Number(b.dataset.mode));
   });
   el.ancSeg.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || el.ancSeg.classList.contains('off')) return;
+    const b = e.target.closest('button'); if (!b) return;
     setNoise(0, Number(b.dataset.anc), S.trans ?? 1);
   });
   el.transSeg.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || el.transSeg.classList.contains('off')) return;
+    const b = e.target.closest('button'); if (!b) return;
     setNoise(2, S.anc ?? 3, Number(b.dataset.trans));
+  });
+  el.cycleSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    setNoiseCycle(Number(b.dataset.cycle));
   });
   el.eqSeg.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
