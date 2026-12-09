@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0d18">
+<title>vivo TWS 5 HiFi 控制台</title>
+<meta name="description" content="用浏览器直接控制 vivo / iQOO TWS 5 HiFi 耳机：电量、降噪强度、场景、通透、音效、多连接。纯静态、零依赖、Web Bluetooth 直连。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1226'/%3E%3Ccircle cx='22' cy='32' r='9' fill='%23415cff'/%3E%3Ccircle cx='42' cy='32' r='9' fill='%2300d4ff'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#070a13;
+    --bg2:#0b1224;
+    --card:rgba(19,27,48,.66);
+    --card-brd:rgba(120,150,255,.16);
+    --txt:#e8edff;
+    --txt-dim:#94a1c4;
+    --txt-mute:#63708f;
+    --acc:#415cff;
+    --acc2:#00d4ff;
+    --ok:#2ee6a8;
+    --warn:#ffb648;
+    --bad:#ff5d73;
+    --r:18px;
+    --shadow:0 18px 46px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    min-height:100vh;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+    font-size:15px;line-height:1.55;overflow-x:hidden;
+  }
+  .aurora{position:fixed;inset:0;z-index:-2;overflow:hidden}
+  .aurora i{position:absolute;display:block;border-radius:50%;filter:blur(80px);opacity:.5;animation:drift 26s ease-in-out infinite alternate}
+  .aurora i:nth-child(1){width:52vw;height:52vw;left:-12vw;top:-18vw;background:radial-gradient(circle,#2a3dff 0%,transparent 68%)}
+  .aurora i:nth-child(2){width:44vw;height:44vw;right:-10vw;top:-6vw;background:radial-gradient(circle,#00a3ff 0%,transparent 70%);animation-delay:-9s}
+  .aurora i:nth-child(3){width:60vw;height:60vw;left:22vw;bottom:-34vw;background:radial-gradient(circle,#6a2bff 0%,transparent 72%);animation-delay:-17s;opacity:.34}
+  @keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(3vw,2vw,0) scale(1.12)}}
+  .grain{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.28;
+    background-image:radial-gradient(rgba(255,255,255,.055) 1px,transparent 1px);
+    background-size:3px 3px;mix-blend-mode:overlay}
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 18px 60px}
+
+  header.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:6px 0 20px}
+  .brand{display:flex;align-items:center;gap:12px;min-width:0}
+  .logo{width:42px;height:42px;border-radius:13px;flex:none;
+    background:linear-gradient(150deg,var(--acc),var(--acc2));
+    display:grid;place-items:center;box-shadow:0 8px 26px rgba(65,92,255,.42)}
+  .logo svg{width:23px;height:23px}
+  .brand h1{margin:0;font-size:19px;letter-spacing:.2px;font-weight:650;white-space:nowrap}
+  .brand .sub{font-size:12px;color:var(--txt-mute);letter-spacing:.6px;margin-top:1px}
+  .spacer{flex:1}
+  .status{display:flex;align-items:center;gap:8px;padding:8px 13px;border-radius:999px;
+    background:rgba(255,255,255,.045);border:1px solid var(--card-brd);font-size:13px;color:var(--txt-dim)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--txt-mute);box-shadow:0 0 0 0 rgba(46,230,168,.5);transition:.3s}
+  .dot.on{background:var(--ok);box-shadow:0 0 12px var(--ok),0 0 0 4px rgba(46,230,168,.14)}
+  .dot.busy{background:var(--warn);animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.35}}
+  button{font:inherit;color:inherit;cursor:pointer;border:none;background:none}
+  .btn{padding:10px 17px;border-radius:12px;font-weight:600;font-size:14px;
+    background:linear-gradient(150deg,var(--acc),#3350ff);color:#fff;
+    box-shadow:0 8px 22px rgba(65,92,255,.34);transition:.18s transform,.18s filter,.18s opacity}
+  .btn:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
+  .btn:active:not(:disabled){transform:translateY(0) scale(.98)}
+  .btn:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+  .btn.ghost{background:rgba(255,255,255,.06);border:1px solid var(--card-brd);color:var(--txt);box-shadow:none}
+  .btn.danger{background:linear-gradient(150deg,#e0405a,#b3243c);box-shadow:0 8px 22px rgba(224,64,90,.3)}
+  .btn.sm{padding:7px 12px;font-size:12.5px;border-radius:10px}
+
+  .banner{display:none;margin:0 0 16px;padding:12px 15px;border-radius:14px;font-size:13.5px;
+    background:rgba(255,182,72,.1);border:1px solid rgba(255,182,72,.32);color:#ffd79a}
+  .banner.show{display:block}
+  .banner.err{background:rgba(255,93,115,.1);border-color:rgba(255,93,115,.34);color:#ffb3be}
+  .banner.ok{background:rgba(46,230,168,.1);border-color:rgba(46,230,168,.3);color:#a4f5d8}
+
+  .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+  .card{background:var(--card);border:1px solid var(--card-brd);border-radius:var(--r);
+    padding:18px 18px 16px;backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);
+    box-shadow:var(--shadow);position:relative;overflow:hidden}
+  .card::after{content:"";position:absolute;inset:0 0 auto;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(150,180,255,.35),transparent)}
+  .card h2{margin:0 0 14px;font-size:13px;font-weight:650;letter-spacing:1.4px;text-transform:uppercase;color:var(--txt-dim);
+    display:flex;align-items:center;gap:8px}
+  .card h2 .bar{width:3px;height:13px;border-radius:2px;background:linear-gradient(180deg,var(--acc2),var(--acc))}
+  .c-batt{grid-column:span 4}
+  .c-noise{grid-column:span 8}
+  .c-eq{grid-column:span 7}
+  .c-wear{grid-column:span 5}
+  .c-multi{grid-column:span 7}
+  .c-tools{grid-column:span 5}
+  .c-log{grid-column:span 12}
+  @media(max-width:940px){
+    .c-batt,.c-noise,.c-eq,.c-wear,.c-multi,.c-tools{grid-column:span 12}
+  }
+
+  /* 电量 */
+  .batts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .batt{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.055);border-radius:14px;padding:12px 11px;text-align:center}
+  .batt .who{font-size:12px;color:var(--txt-mute);letter-spacing:.5px;margin-bottom:6px;display:flex;align-items:center;justify-content:center;gap:5px;min-height:17px}
+  .batt .num{font-size:26px;font-weight:680;font-variant-numeric:tabular-nums;letter-spacing:-.5px;line-height:1.1}
+  .batt .num small{font-size:12px;font-weight:500;color:var(--txt-mute);margin-left:1px}
+  .batt .bar{height:5px;border-radius:3px;background:rgba(255,255,255,.075);margin-top:10px;overflow:hidden}
+  .batt .bar i{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,var(--acc2),var(--acc));transition:width .5s ease}
+  .batt.low .num{color:var(--warn)}
+  .batt.low .bar i{background:linear-gradient(90deg,#ffd166,var(--warn))}
+  .batt.crit .num{color:var(--bad)}
+  .batt.crit .bar i{background:linear-gradient(90deg,#ff8fa0,var(--bad))}
+  .batt.stale{opacity:.42}
+  .batt .bolt{font-size:11px;color:var(--warn)}
+  .batt .unknown{color:var(--txt-mute);font-size:20px}
+
+  /* 分段控件 */
+  .seg{display:flex;gap:8px;flex-wrap:wrap}
+  .seg button{flex:1 1 0;min-width:88px;padding:11px 8px;border-radius:12px;font-size:13.5px;font-weight:560;
+    background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);color:var(--txt-dim);transition:.16s}
+  .seg button:hover:not(:disabled){background:rgba(255,255,255,.085);color:var(--txt)}
+  .seg button.active{background:linear-gradient(150deg,rgba(65,92,255,.9),rgba(0,180,255,.75));color:#fff;
+    border-color:transparent;box-shadow:0 6px 20px rgba(40,90,255,.34)}
+  .seg button:disabled{opacity:.4;cursor:not-allowed}
+  .sub-label{font-size:12px;color:var(--txt-mute);letter-spacing:.6px;margin:16px 0 8px;display:flex;align-items:center;gap:7px}
+  .sub-label .hint{color:var(--txt-mute);opacity:.72;letter-spacing:0}
+  .seg.tight button{min-width:0;padding:8px 6px;font-size:12.5px;flex:0 1 auto;padding-left:11px;padding-right:11px}
+  .dimmable{transition:opacity .25s,filter .25s}
+  .dimmable.off{opacity:.34;filter:grayscale(.7);pointer-events:none}
+
+  /* 佩戴 */
+  .wear-row{display:flex;flex-direction:column;gap:10px}
+  .wear{display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:13px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06)}
+  .wear .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:rgba(255,255,255,.05);flex:none}
+  .wear .ic svg{width:18px;height:18px;opacity:.8}
+  .wear .txt{flex:1;min-width:0}
+  .wear .txt b{display:block;font-size:13.5px;font-weight:600}
+  .wear .txt span{font-size:12px;color:var(--txt-mute)}
+  .pill{padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;letter-spacing:.3px;
+    background:rgba(255,255,255,.06);color:var(--txt-mute);white-space:nowrap}
+  .pill.in{background:rgba(46,230,168,.14);color:#7cf0c9}
+  .pill.box{background:rgba(0,212,255,.13);color:#86e6ff}
+  .pill.out{background:rgba(255,255,255,.05);color:var(--txt-mute)}
+
+  /* 开关 */
+  .row{display:flex;align-items:center;gap:12px;padding:11px 2px;border-bottom:1px solid rgba(255,255,255,.05)}
+  .row:last-child{border-bottom:none;padding-bottom:2px}
+  .row .lbl{flex:1;min-width:0}
+  .row .lbl b{display:block;font-size:13.5px;font-weight:560}
+  .row .lbl span{font-size:11.5px;color:var(--txt-mute)}
+  .sw{width:46px;height:26px;border-radius:999px;background:rgba(255,255,255,.12);position:relative;flex:none;transition:.22s}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.22s;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+  .sw.on{background:linear-gradient(150deg,var(--acc),#00b8ff)}
+  .sw.on::after{left:23px}
+  .sw:disabled{opacity:.4}
+
+  /* 多连接 */
+  .dev-list{display:flex;flex-direction:column;gap:9px;min-height:52px}
+  .dev{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:13px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06)}
+  .dev .ic{width:32px;height:32px;border-radius:9px;background:rgba(255,255,255,.05);display:grid;place-items:center;flex:none;font-size:14px}
+  .dev .m{flex:1;min-width:0}
+  .dev .m b{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dev .m span{font-size:11.5px;color:var(--txt-mute);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .dev.cur{border-color:rgba(46,230,168,.3);background:rgba(46,230,168,.06)}
+  .empty{color:var(--txt-mute);font-size:13px;text-align:center;padding:14px 0}
+
+  /* 日志 */
+  .log{height:206px;overflow:auto;margin:0;padding:12px;border-radius:12px;background:rgba(4,7,16,.72);
+    border:1px solid rgba(255,255,255,.06);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:12px;line-height:1.65;white-space:pre-wrap;word-break:break-all;color:#9fb0d6}
+  .log .tx{color:#7fa2ff}
+  .log .rx{color:#5fe0b8}
+  .log .er{color:#ff8b9c}
+  .log .sy{color:#c39bff}
+  .log .tm{color:#44506b}
+  .cmdbar{display:flex;gap:8px;margin-top:10px}
+  .cmdbar input{flex:1;min-width:0;padding:10px 12px;border-radius:11px;background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.09);color:var(--txt);font-family:ui-monospace,Menlo,monospace;font-size:13px;outline:none}
+  .cmdbar input:focus{border-color:rgba(65,92,255,.6);box-shadow:0 0 0 3px rgba(65,92,255,.12)}
+  .cmdbar input::placeholder{color:var(--txt-mute)}
+  .foot{margin-top:26px;text-align:center;font-size:12px;color:var(--txt-mute);line-height:1.9}
+  .foot a{color:var(--txt-dim);text-decoration:none;border-bottom:1px dotted rgba(255,255,255,.2)}
+  .kv{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:7px 2px;border-bottom:1px dashed rgba(255,255,255,.06)}
+  .kv:last-child{border-bottom:none}
+  .kv .k{color:var(--txt-mute)}
+  .kv .v{font-family:ui-monospace,Menlo,monospace;color:var(--txt-dim);text-align:right;word-break:break-all}
+  .adv{margin-top:10px;font-size:11.5px;color:var(--txt-mute)}
+  details summary{cursor:pointer;color:var(--txt-dim);font-size:12.5px;outline:none}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.13);border-radius:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="aurora"><i></i><i></i><i></i></div>
+<div class="grain"></div>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 14v-4a3 3 0 0 1 3-3h1v10H7a3 3 0 0 1-3-3Z"/>
+          <path d="M20 14v-4a3 3 0 0 0-3-3h-1v10h1a3 3 0 0 0 3-3Z"/>
+          <path d="M9 10v4M15 10v4"/>
+        </svg>
+      </div>
+      <div>
+        <h1>vivo TWS 5 HiFi 控制台</h1>
+        <div class="sub">WEB BLUETOOTH · GATT 直连 · 零依赖</div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">未连接</span></div>
+    <button class="btn" id="btnConnect">连接耳机</button>
+    <button class="btn danger" id="btnDisconnect" disabled>断开</button>
+  </header>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="grid">
+    <!-- 电量 -->
+    <section class="card c-batt">
+      <h2><span class="bar"></span>电量</h2>
+      <div class="batts">
+        <div class="batt" id="battL">
+          <div class="who">左耳</div>
+          <div class="num"><span class="v">--</span><small>%</small></div>
+          <div class="bar"><i></i></div>
+        </div>
+        <div class="batt" id="battR">
+          <div class="who">右耳</div>
+          <div class="num"><span class="v">--</span><small>%</small></div>
+          <div class="bar"><i></i></div>
+        </div>
+        <div class="batt" id="battC">
+          <div class="who">充电盒</div>
+          <div class="num"><span class="v">--</span><small>%</small></div>
+          <div class="bar"><i></i></div>
+        </div>
+      </div>
+      <div class="kv" style="margin-top:14px"><span class="k">固件版本</span><span class="v" id="devFirmware">--</span></div>
+      <div class="kv"><span class="k">型号 ID</span><span class="v" id="devModel">--</span></div>
+      <div class="kv"><span class="k">电量更新</span><span class="v" id="battWhen">--</span></div>
+    </section>
+
+    <!-- 降噪 -->
+    <section class="card c-noise">
+      <h2><span class="bar"></span>降噪</h2>
+      <div class="seg" id="noiseSeg">
+        <button data-mode="0">深度降噪</button>
+        <button data-mode="1">关闭</button>
+        <button data-mode="2">通透</button>
+      </div>
+      <div class="sub-label">降噪强度 <span class="hint" id="ancHint">（选「降噪」后可调）</span></div>
+      <div class="seg tight dimmable off" id="ancSeg">
+        <button data-anc="3">自适应</button>
+        <button data-anc="1">轻度</button>
+        <button data-anc="0">标准</button>
+        <button data-anc="2">深度</button>
+        <button data-anc="5">飞机</button>
+        <button data-anc="6">地铁</button>
+        <button data-anc="7">公交</button>
+      </div>
+      <div class="sub-label">通透效果 <span class="hint" id="transHint">（选「通透」后可调）</span></div>
+      <div class="seg tight dimmable off" id="transSeg">
+        <button data-trans="1">标准</button>
+        <button data-trans="2">人声增强</button>
+      </div>
+      <div class="adv" id="noiseRaw">当前回读：--</div>
+    </section>
+
+    <!-- 音效 -->
+    <section class="card c-eq">
+      <h2><span class="bar"></span>音效 · 大师调音</h2>
+      <div class="seg tight" id="eqSeg">
+        <button data-eq="0">标准</button>
+        <button data-eq="1">清澈人声</button>
+        <button data-eq="2">超重低音</button>
+        <button data-eq="3">清亮高音</button>
+        <button data-eq="5">悠扬听书</button>
+        <button data-eq="11">大师 Hi-Fi</button>
+      </div>
+      <div class="adv" id="eqRaw">当前回读：--</div>
+      <div class="sub-label" style="margin-top:18px">快捷操作</div>
+      <div class="row">
+        <div class="lbl"><b>查找耳机</b><span>让两只耳机响铃，再点一次停止</span></div>
+        <button class="btn ghost sm" id="btnFind" disabled>响铃</button>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>佩戴检测</b><span>摘下自动暂停（耳机侧开关）</span></div>
+        <button class="sw" id="swWear" disabled></button>
+      </div>
+      <div class="row">
+        <div class="lbl"><b>低延迟游戏模式</b><span>命令 0x0151，部分固件不响应</span></div>
+        <button class="sw" id="swGame" disabled></button>
+      </div>
+    </section>
+
+    <!-- 佩戴 -->
+    <section class="card c-wear">
+      <h2><span class="bar"></span>佩戴状态</h2>
+      <div class="wear-row">
+        <div class="wear">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 17V9a5 5 0 0 1 10 0v8"/><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="17.5" r="2.5"/></svg></div>
+          <div class="txt"><b>左耳 L</b><span id="wearLSub">未知</span></div>
+          <span class="pill out" id="wearL">--</span>
+        </div>
+        <div class="wear">
+          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M17 17V9a5 5 0 0 0-10 0v8"/><circle cx="7" cy="17.5" r="2.5"/><circle cx="17" cy="17.5" r="2.5"/></svg></div>
+          <div class="txt"><b>右耳 R</b><span id="wearRSub">未知</span></div>
+          <span class="pill out" id="wearR">--</span>
+        </div>
+      </div>
+      <div class="adv" id="wearRaw">flags：--</div>
+      <details style="margin-top:14px">
+        <summary>位定义说明</summary>
+        <div class="adv" style="margin-top:8px">
+          bit0 左耳在盒 · bit1 右耳在盒 · bit2 左耳佩戴 · bit3 右耳佩戴。<br>
+          两位全为 0 表示已摘下（在桌上）。<br>
+          <span style="opacity:.7">0x0C 不是「在盒充电」，是两耳同时佩戴。</span>
+        </div>
+      </details>
+    </section>
+
+    <!-- 多连接 -->
+    <section class="card c-multi">
+      <h2><span class="bar"></span>多设备连接</h2>
+      <div class="dev-list" id="devList"><div class="empty">读取中…</div></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn ghost sm" id="btnMultiRefresh" disabled>刷新列表</button>
+        <span class="adv" style="margin:0;align-self:center">切换 = 下发全量表（0x014A），断开某台就把它 state 置 0</span>
+      </div>
+    </section>
+
+    <!-- 工具/原始帧 -->
+    <section class="card c-tools">
+      <h2><span class="bar"></span>连接信息</h2>
+      <div class="kv"><span class="k">GATT 服务</span><span class="v">00001100…a5a5</span></div>
+      <div class="kv"><span class="k">写特征</span><span class="v" id="infoWrite">00001101（withoutRsp）</span></div>
+      <div class="kv"><span class="k">通知特征</span><span class="v">00001102</span></div>
+      <div class="kv"><span class="k">协议</span><span class="v">GAIA v4 · vendor 0x001B</span></div>
+      <div class="kv"><span class="k">收 / 发帧数</span><span class="v" id="infoStats">0 / 0</span></div>
+      <div class="adv" style="line-height:1.75">
+        耳机与手机同时连着也没关系：音频走经典蓝牙，控制走 BLE，两条路互不冲突。<br>
+        但手机上的「vivo耳机」App 若正占用 GATT，网页会连不上——先在后台划掉它。
+      </div>
+    </section>
+
+    <!-- 原始帧 -->
+    <section class="card c-log">
+      <h2><span class="bar"></span>原始帧 · 实时日志</h2>
+      <pre class="log" id="log"></pre>
+      <div class="cmdbar">
+        <input id="rawCmd" placeholder="自定义命令：0207 或 001B0130020301（省略 vendor 自动补 001B）" spellcheck="false" autocomplete="off">
+        <button class="btn ghost" id="btnRaw" disabled>发送</button>
+        <button class="btn ghost" id="btnClearLog">清空</button>
+      </div>
+    </section>
+  </div>
+
+  <div class="foot">
+    纯静态单文件 · <a href="https://github.com/HXHGTS/vivo-buds-web" target="_blank" rel="noopener">GitHub 仓库</a> ·
+    <a href="./diagnose.html">连接自检页</a><br>
+    与 vivo / iQOO 无隶属关系。协议事实来自公开逆向工程，命令台可自行验证。
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ========== 协议常量 ========== */
+  const SVC  = '00001100-d102-11e1-9b23-00025b00a5a5';
+  const CH_W = '00001101-d102-11e1-9b23-00025b00a5a5';
+  const CH_N = '00001102-d102-11e1-9b23-00025b00a5a5';
+  const VENDOR_VIVO = 0x001B;
+  const VENDOR_GAIA = 0x000A;
+
+  const CMD = {
+    HANDSHAKE: 0x0300,
+    BATTERY:   0x0207,
+    NOISE_Q:   0x0230, NOISE_W: 0x0130,
+    EQ_Q:      0x0218, EQ_W:    0x0118,
+    FIND:      0x0120,
+    WEAR_SW_Q: 0x0203, WEAR_SW_W: 0x0103,
+    WEAR_Q:    0x020D,
+    MULTI_Q:   0x0249, MULTI_W: 0x014A,
+    GAME_Q:    0x0251, GAME_W:  0x0151,
+    FIRMWARE:  0x021C,
+    MODEL:     0x021B,
+    TIME_REQ:  0x8509, TIME_RSP: 0x0509,
+    TELEMETRY: 0x8224
+  };
+
+  const ANC_LABEL = {3:'自适应',1:'轻度',0:'标准',2:'深度',5:'飞机',6:'地铁',7:'公交'};
+  const EQ_LABEL  = {0:'标准',1:'清澈人声',2:'超重低音',3:'清亮高音',5:'悠扬听书',11:'大师 Hi-Fi'};
+  const NOISE_LABEL = {0:'深度降噪',1:'关闭',2:'通透'};
+
+  /* ========== 状态 ========== */
+  const S = {
+    device:null, server:null, chW:null, chN:null,
+    connected:false, connecting:false,
+    mode:null, anc:null, trans:null,
+    eq:null, wearFlags:null, wearSw:null, game:null,
+    firmware:null, model:null,
+    multi:[], myMac:null,
+    pending:new Map(),
+    tx:0, rx:0,
+    findAll:false,
+    lastBatt:0,
+    timer:null
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    dot:$('dot'), statusText:$('statusText'), btnConnect:$('btnConnect'), btnDisconnect:$('btnDisconnect'),
+    banner:$('banner'), log:$('log'), rawCmd:$('rawCmd'), btnRaw:$('btnRaw'), btnClearLog:$('btnClearLog'),
+    btnFind:$('btnFind'), swWear:$('swWear'), swGame:$('swGame'), btnMultiRefresh:$('btnMultiRefresh'),
+    noiseSeg:$('noiseSeg'), ancSeg:$('ancSeg'), transSeg:$('transSeg'), eqSeg:$('eqSeg'),
+    noiseRaw:$('noiseRaw'), eqRaw:$('eqRaw'), wearRaw:$('wearRaw'), devList:$('devList'),
+    devFirmware:$('devFirmware'), devModel:$('devModel'), battWhen:$('battWhen'),
+    infoStats:$('infoStats'), infoWrite:$('infoWrite'),
+    wearL:$('wearL'), wearR:$('wearR'), wearLSub:$('wearLSub'), wearRSub:$('wearRSub')
+  };
+
+  /* ========== 小工具 ========== */
+  const hex2 = (n) => n.toString(16).padStart(2,'0').toUpperCase();
+  const hex = (u8) => Array.from(u8).map(hex2).join(' ');
+  const nowStr = () => { const d=new Date(); return `${hex2(d.getHours())}:${hex2(d.getMinutes())}:${hex2(d.getSeconds())}`; };
+  const bcd = (v) => (v===null||v===undefined) ? '--' : String(v);
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  function banner(msg, kind){
+    el.banner.textContent = msg;
+    el.banner.className = 'banner show' + (kind ? ' ' + kind : '');
+    clearTimeout(banner.t);
+    banner.t = setTimeout(() => { el.banner.className = 'banner'; }, 7000);
+  }
+
+  function log(kind, text){
+    const line = document.createElement('div');
+    const label = {tx:'TX', rx:'RX', er:'!!', sy:'--'}[kind] || '··';
+    line.innerHTML = `<span class="tm">${nowStr()}</span> <span class="${kind}">${label}</span> ` +
+      `<span class="${kind}">${text}</span>`;
+    el.log.appendChild(line);
+    while (el.log.childElementCount > 400) el.log.removeChild(el.log.firstChild);
+    el.log.scrollTop = el.log.scrollHeight;
+  }
+
+  function setStatus(text, cls){
+    el.statusText.textContent = text;
+    el.dot.className = 'dot' + (cls ? ' ' + cls : '');
+  }
+
+  function updateStats(){
+    el.infoStats.textContent = `${S.rx} / ${S.tx}`;
+  }
+
+  /* ========== 帧编解码（GATT 裸帧：vendor2 + cmd2 + payload） ========== */
+  function encodeFrame(vendor, cmd, payload){
+    const p = payload || [];
+    const b = new Uint8Array(4 + p.length);
+    b[0] = (vendor >> 8) & 0xff; b[1] = vendor & 0xff;
+    b[2] = (cmd >> 8) & 0xff;    b[3] = cmd & 0xff;
+    b.set(p, 4);
+    return b;
+  }
+
+  function parseHexInput(text){
+    const clean = text.replace(/[^0-9a-fA-F]/g, '');
+    if (!clean || clean.length % 2) throw new Error('十六进制不完整');
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i*2, 2), 16);
+    if (out.length < 2) throw new Error('至少要有命令字');
+    // 若前四字节像 vendor，则视为完整帧
+    if (out.length >= 4 && (out[0] === 0x00 && (out[1] === 0x1B || out[1] === 0x0A))) return out;
+    return encodeFrame(VENDOR_VIVO, (out[0] << 8) | out[1], out.slice(2));
+  }
+
+  /* ========== 传输 ========== */
+  async function writeRaw(bytes){
+    if (!S.chW) throw new Error('未连接');
+    const props = S.chW.properties || {};
+    if (props.writeWithoutResponse && S.chW.writeValueWithoutResponse) {
+      await S.chW.writeValueWithoutResponse(bytes);
+    } else if (S.chW.writeValueWithResponse) {
+      await S.chW.writeValueWithResponse(bytes);
+    } else {
+      await S.chW.writeValue(bytes);
+    }
+    S.tx++; updateStats();
+    log('tx', hex(bytes));
+  }
+
+  let chain = Promise.resolve();
+  function serial(fn){
+    const run = chain.then(fn, fn);
+    chain = run.catch(() => {});
+    return run;
+  }
+
+  function waitFor(cmd, timeout){
+    const key = cmd & 0x7fff;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        S.pending.delete(key);
+        reject(new Error(`0x${hex2(cmd >> 8)}${hex2(cmd & 0xff)} 超时`));
+      }, timeout || 1600);
+      S.pending.set(key, { resolve, reject, timer });
+    });
+  }
+
+  /** 发请求并等响应（响应命令 = cmd | 0x8000） */
+  function request(vendor, cmd, payload, timeout){
+    return serial(async () => {
+      const p = waitFor(cmd, timeout);
+      try {
+        await writeRaw(encodeFrame(vendor, cmd, payload));
+      } catch (e) {
+        p.catch(() => {});
+        S.pending.delete(cmd & 0x7fff);
+        throw e;
+      }
+      return p;
+    });
+  }
+
+  /** 只发不等 */
+  function fire(vendor, cmd, payload){
+    return serial(() => writeRaw(encodeFrame(vendor, cmd, payload)));
+  }
+
+  /* ========== 收帧分发 ========== */
+  function onNotify(event){
+    const dv = event.target.value;
+    const b = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+    if (!b.length) return;
+    S.rx++; updateStats();
+    log('rx', hex(b));
+
+    if (b.length < 4) { log('er', '帧过短，已忽略（可能是粘包/分片）'); return; }
+    const vendor = (b[0] << 8) | b[1];
+    const cmd = (b[2] << 8) | b[3];
+    const payload = b.slice(4);
+
+    // 优先按命令号匹配；有些固件只推 report 不回 ack，这里做一次语义兜底
+    const ALIAS = { 0x8230: 0x0130, 0x8218: 0x0118, 0x8203: 0x0103, 0x8251: 0x0151, 0x8249: 0x0249 };
+    const base = cmd & 0x7fff;
+    const key = S.pending.has(base) ? base : (ALIAS[cmd] && S.pending.has(ALIAS[cmd]) ? ALIAS[cmd] : null);
+    if (key !== null) {
+      const pend = S.pending.get(key);
+      S.pending.delete(key);
+      clearTimeout(pend.timer);
+      pend.resolve({ vendor, cmd, payload });
+    }
+    handleFrame(cmd, payload);
+  }
+
+  function handleFrame(cmd, p){
+    switch (cmd) {
+      case 0x8207: return renderBattery(parseBattery(p));
+      case 0x8230: case 0x8130: return renderNoise(parseNoise(p));
+      case 0x8218: case 0x8118: return renderEq(p[1] !== undefined ? p[1] : p[0]);
+      case 0x820D: return renderWear(p[1] !== undefined ? p[1] : p[0]);
+      case 0x8249: return renderMulti(parseMulti(p));
+      case 0x8203:
+        if (p.length >= 2) { S.wearSw = !!p[p.length-1]; renderSwitches(); }
+        return;
+      case 0x8103: return; // 纯 ACK，不带状态，别拿末字节当开关值
+      case 0x821C: return renderFirmware(p);
+      case 0x821B: return renderModel(p);
+      case 0x8251: if (p.length >= 2) { S.game = !!p[p.length-1]; renderSwitches(); } return;
+      case 0x8151: return;
+      case 0x8509: return respondTime();
+      case 0x8224: return absorbTelemetry(p);
+    }
+  }
+
+  function respondTime(){
+    const d = new Date();
+    const y = d.getFullYear();
+    fire(VENDOR_VIVO, CMD.TIME_RSP, [
+      Math.floor(y / 100), y % 100, d.getMonth() + 1, d.getDate(),
+      d.getHours(), d.getMinutes(), d.getSeconds()
+    ]).catch(() => {});
+    log('sy', '耳机索要时间，已应答');
+  }
+
+  function absorbTelemetry(p){
+    // 埋点里内嵌 JSON，含电量 "C":"85_94"，可交叉验证 0x8207
+    try {
+      const s = new TextDecoder('utf-8', {fatal:false}).decode(p);
+      const i = s.indexOf('{');
+      if (i < 0) return;
+      const obj = JSON.parse(s.slice(i));
+      if (obj && obj.C) log('sy', `埋点电量 ${obj.C}`);
+    } catch (_) {}
+  }
+
+  /* ========== 解析 ========== */
+  function parseBattery(p){
+    return {
+      l: p[1] !== undefined && p[1] <= 100 ? p[1] : null,
+      r: p[2] !== undefined && p[2] <= 100 ? p[2] : null,
+      c: p[3] !== undefined && p[3] <= 100 ? p[3] : null,
+      chgL: !!(p[4] & 1), chgR: !!(p[4] & 2), chgC: !!(p[4] & 4)
+    };
+  }
+
+  function parseNoise(p){
+    // [status][mode][reduceModel][transEffect]
+    return {
+      mode: p[1] !== undefined ? p[1] : null,
+      anc:  p[2] !== undefined ? p[2] : null,
+      trans:p[3] !== undefined ? p[3] : null
+    };
+  }
+
+  function parseMulti(p){
+    const out = [];
+    const count = p[1] || 0;
+    let i = 2;
+    for (let k = 0; k < count && i + 11 <= p.length; k++) {
+      const mac = Array.from(p.slice(i, i+6)).map(hex2).join(':');
+      const state = p[i+9];
+      const nlen = p[i+10];
+      const rawName = p.slice(i+11, i+11+nlen);
+      let name = '';
+      try { name = new TextDecoder('utf-8').decode(rawName); } catch(_) { name = hex(rawName); }
+      out.push({ mac, state, name: name || '(未命名)' });
+      i += 11 + nlen;
+    }
+    return out;
+  }
+
+  /* ========== 渲染 ========== */
+  function paintBatt(id, val, charging){
+    const box = $(id);
+    const v = box.querySelector('.v');
+    const bar = box.querySelector('.bar i');
+    const who = box.querySelector('.who');
+    box.classList.remove('low','crit','stale');
+    if (val === null || val === undefined) {
+      v.textContent = '--';
+      bar.style.width = '0%';
+      box.classList.add('stale');
+      who.innerHTML = who.textContent.replace(/\s*⚡$/,'');
+      return;
+    }
+    v.textContent = val;
+    bar.style.width = Math.max(2, val) + '%';
+    if (val <= 10) box.classList.add('crit');
+    else if (val <= 20) box.classList.add('low');
+    const base = who.textContent.replace(/\s*⚡$/,'');
+    who.innerHTML = base + (charging ? ' <span class="bolt">⚡</span>' : '');
+  }
+
+  function renderBattery(b){
+    paintBatt('battL', b.l, b.chgL);
+    paintBatt('battR', b.r, b.chgR);
+    paintBatt('battC', b.c, b.chgC);
+    S.lastBatt = Date.now();
+    el.battWhen.textContent = nowStr().slice(0,5);
+  }
+
+  function renderNoise(n){
+    S.mode = n.mode;
+    if (n.anc !== null && n.anc !== undefined) S.anc = n.anc;
+    if (n.trans !== null && n.trans !== undefined) S.trans = n.trans;
+
+    el.noiseSeg.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.mode) === S.mode);
+    });
+    const ancOn = S.mode === 0;
+    const transOn = S.mode === 2;
+    el.ancSeg.classList.toggle('off', !ancOn);
+    el.transSeg.classList.toggle('off', !transOn);
+    el.ancSeg.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.anc) === S.anc);
+    });
+    el.transSeg.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.trans) === S.trans);
+    });
+    el.noiseRaw.textContent = `当前回读：mode=${S.mode ?? '--'} ${NOISE_LABEL[S.mode] || ''} · ANC=${S.anc ?? '--'} ${ANC_LABEL[S.anc] || ''} · 通透=${S.trans ?? '--'}`;
+    $('ancHint').textContent = ancOn ? '' : '（选「降噪」后可调）';
+    $('transHint').textContent = transOn ? '' : '（选「通透」后可调）';
+    $('noiseSeg').classList.remove('busy');
+  }
+
+  function renderEq(code){
+    if (code === null || code === undefined) return;
+    S.eq = code;
+    el.eqSeg.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.eq) === code);
+    });
+    el.eqRaw.textContent = `当前回读：0x${hex2(code)} ${EQ_LABEL[code] || '(未知档位)'}`;
+  }
+
+  function renderWear(flags){
+    if (flags === null || flags === undefined) return;
+    S.wearFlags = flags;
+    const lBox = !!(flags & 0x01), rBox = !!(flags & 0x02);
+    const lIn = !!(flags & 0x04), rIn = !!(flags & 0x08);
+    setOneWear(el.wearL, el.wearLSub, lBox, lIn);
+    setOneWear(el.wearR, el.wearRSub, rBox, rIn);
+    el.wearRaw.textContent = `flags：0x${hex2(flags)} · 在盒 L/R=${lBox?1:0}/${rBox?1:0} · 佩戴 L/R=${lIn?1:0}/${rIn?1:0}`;
+  }
+
+  function setOneWear(pill, sub, inBox, worn){
+    pill.className = 'pill';
+    if (inBox) { pill.textContent = '在盒'; pill.classList.add('box'); sub.textContent = '充电盒内'; }
+    else if (worn) { pill.textContent = '佩戴中'; pill.classList.add('in'); sub.textContent = '已戴上'; }
+    else { pill.textContent = '已摘下'; pill.classList.add('out'); sub.textContent = '不在耳上'; }
+  }
+
+  function renderFirmware(p){
+    // 00 .. [2]主 [5]次 [6]修订 ..
+    if (p.length >= 7 && p[2] <= 99 && p[5] <= 99 && p[6] <= 99) {
+      S.firmware = `${p[2]}.${p[5]}.${p[6]}`;
+    } else if (p.length >= 4) {
+      S.firmware = '0x' + hex(p.slice(1));
+    } else {
+      S.firmware = '--';
+    }
+    el.devFirmware.textContent = S.firmware;
+  }
+
+  function modelName(id){
+    const map = {192:'TWS 5 / DPD2523_BASE', 203:'TWS 5 HiFi / DPD2523_TOP'};
+    return map[id] || '';
+  }
+
+  function renderModel(p){
+    if (!p.length) return;
+    const id = p.length >= 2 ? p[1] : p[0];
+    S.model = id;
+    el.devModel.textContent = `0x${hex2(id)} (${id}) ${modelName(id)}`.trim();
+  }
+
+  function renderSwitches(){
+    el.swWear.classList.toggle('on', !!S.wearSw);
+    el.swGame.classList.toggle('on', !!S.game);
+  }
+
+  function renderMulti(list){
+    S.multi = list;
+    el.devList.innerHTML = '';
+    if (!list.length) {
+      el.devList.innerHTML = '<div class="empty">没有设备记录（耳机可能不支持多连接查询）</div>';
+      return;
+    }
+    list.forEach(d => {
+      const row = document.createElement('div');
+      row.className = 'dev' + (d.state === 2 ? ' cur' : '');
+      const stateTxt = d.state === 2 ? '当前使用' : d.state === 1 ? '已连接' : '未连接';
+      const icon = /mac|book|pc|win/i.test(d.name) ? '💻' : /pad|tab/i.test(d.name) ? '📱' : '📱';
+      row.innerHTML = `<div class="ic">${icon}</div>
+        <div class="m"><b>${escapeHtml(d.name)}</b><span>${d.mac} · ${stateTxt}</span></div>
+        <button class="btn ghost sm" ${d.state === 2 ? 'disabled' : ''}>${d.state === 0 ? '连接' : '切换'}</button>`;
+      const btn = row.querySelector('button');
+      btn.addEventListener('click', () => switchTo(d));
+      el.devList.appendChild(row);
+    });
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  /* ========== 动作 ========== */
+  async function setNoise(mode, anc, trans){
+    if (!S.connected) return;
+    const payload = [mode, anc !== undefined ? anc : (S.anc ?? 3), trans !== undefined ? trans : (S.trans ?? 1)];
+    let acked = false;
+    try {
+      el.noiseRaw.textContent = '正在下发…';
+      const r = await request(VENDOR_VIVO, CMD.NOISE_W, payload, 1800);
+      acked = true;
+      log('sy', `降噪设置 ACK：${hex(r.payload)}`);
+      renderNoise({ mode: payload[0], anc: payload[1], trans: payload[2] });
+    } catch (e) {
+      log('er', '降噪设置无回包，改走回读确认：' + e.message);
+    }
+    // 慢一拍回读：ACK 会夹带真实值，没 ACK 就靠回读判定到底变没变
+    await sleep(260);
+    const q = await request(VENDOR_VIVO, CMD.NOISE_Q, [0x00], 1500).catch(() => null);
+    if (q) {
+      const n = parseNoise(q.payload);
+      renderNoise(n);
+      if (n.mode === payload[0]) {
+        if (!acked) log('sy', '回读确认：模式已生效（固件静默接受，无 ACK）');
+      } else {
+        banner(`模式没变（期望 ${NOISE_LABEL[payload[0]] || payload[0]}，回读 ${NOISE_LABEL[n.mode] || n.mode}）：这副固件可能不接受该 payload 形态，用命令台试 0130 ${hex2(payload[0])} ${hex2(payload[1])} ${hex2(payload[2])}`, 'err');
+      }
+    } else if (!acked) {
+      banner('降噪设置既没 ACK 也读不回状态：确认耳机还在连接中，或换用命令台。', 'err');
+    }
+  }
+
+  async function setEq(code){
+    if (!S.connected) return;
+    try {
+      const r = await request(VENDOR_VIVO, CMD.EQ_W, [code], 1800);
+      log('sy', `音效 ACK：${hex(r.payload)}`);
+      renderEq(code);
+    } catch (e) {
+      log('er', '音效设置无回包，改走回读确认');
+    }
+    await sleep(260);
+    const q = await request(VENDOR_VIVO, CMD.EQ_Q, [], 1400).catch(() => null);
+    if (q) {
+      const cur = q.payload[1] ?? q.payload[0];
+      renderEq(cur);
+      if (cur !== code) banner(`音效没切过去：回读 0x${hex2(cur)} ${EQ_LABEL[cur] || '未知档位'}，这副耳机可能不支持该档位`, 'err');
+    }
+  }
+
+  async function toggleFind(){
+    if (!S.connected) return;
+    const ringing = el.btnFind.dataset.on === '1';
+    try {
+      await request(VENDOR_VIVO, CMD.FIND, [ringing ? 0 : 1], 1500);
+      el.btnFind.dataset.on = ringing ? '0' : '1';
+      el.btnFind.textContent = ringing ? '响铃' : '停止响铃';
+      if (!ringing) setTimeout(() => { el.btnFind.dataset.on='0'; el.btnFind.textContent='响铃'; }, 30000);
+    } catch (e) { banner('查找耳机无响应：' + e.message, 'err'); }
+  }
+
+  async function toggleWear(){
+    if (!S.connected) return;
+    const target = !S.wearSw;
+    try {
+      await request(VENDOR_VIVO, CMD.WEAR_SW_W, [target ? 1 : 0], 1500);
+      S.wearSw = target; renderSwitches();
+    } catch (e) { banner('佩戴检测开关无响应：' + e.message, 'err'); }
+  }
+
+  async function toggleGame(){
+    if (!S.connected) return;
+    const target = !S.game;
+    try {
+      await request(VENDOR_VIVO, CMD.GAME_W, [target ? 1 : 0], 1500);
+      S.game = target; renderSwitches();
+    } catch (e) { banner('游戏模式无响应（部分固件不实现 0x0151）', 'err'); }
+  }
+
+  async function refreshMulti(){
+    if (!S.connected) return;
+    try {
+      const r = await request(VENDOR_VIVO, CMD.MULTI_Q, [], 1600);
+      renderMulti(parseMulti(r.payload));
+    } catch (e) {
+      el.devList.innerHTML = '<div class="empty">查询超时：这副耳机可能不支持多连接查询</div>';
+      log('er', '多连接查询超时');
+    }
+  }
+
+  async function switchTo(target){
+    if (!S.connected) return;
+    // 全量表：目标 state=2，原本当前设备降为 1，未连接保持 0
+    const payload = [];
+    S.multi.forEach(d => {
+      const state = d.mac === target.mac ? 2 : (d.state === 2 ? 1 : d.state);
+      payload.push(...macToBytes(d.mac), state);
+    });
+    try {
+      log('sy', `切换设备 → ${target.name}`);
+      await request(VENDOR_VIVO, CMD.MULTI_W, payload, 1800);
+      await sleep(500);
+      refreshMulti();
+    } catch (e) { banner('切换失败：' + e.message, 'err'); }
+  }
+
+  function macToBytes(mac){
+    return mac.split(':').map(x => parseInt(x, 16));
+  }
+
+  /* ========== 连接 ========== */
+  async function connect(){
+    if (!navigator.bluetooth) {
+      banner('这个浏览器没有 Web Bluetooth。桌面用 Chrome / Edge 89+，Android 用 Chrome；iOS 全系不支持。', 'err');
+      return;
+    }
+    el.btnConnect.disabled = true;
+    setStatus('选择设备…', 'busy');
+    try {
+      const opts = S.findAll
+        ? { acceptAllDevices: true, optionalServices: [SVC] }
+        : { filters: [{ namePrefix: 'vivo' }, { namePrefix: 'iQOO' }, { namePrefix: 'iQOO TWS' }], optionalServices: [SVC] };
+      const device = await navigator.bluetooth.requestDevice(opts);
+      S.device = device;
+      device.addEventListener('gattserverdisconnected', onDisconnected);
+
+      setStatus('连接 GATT…', 'busy');
+      const server = await device.gatt.connect();
+      S.server = server;
+      const svc = await server.getPrimaryService(SVC);
+      S.chW = await svc.getCharacteristic(CH_W);
+      S.chN = await svc.getCharacteristic(CH_N);
+      await S.chN.startNotifications();
+      S.chN.addEventListener('characteristicvaluechanged', onNotify);
+      S.connected = true;
+      el.btnDisconnect.disabled = false;
+      el.btnRaw.disabled = false;
+      el.btnFind.disabled = false;
+      el.swWear.disabled = false;
+      el.swGame.disabled = false;
+      el.btnMultiRefresh.disabled = false;
+      el.infoWrite.textContent = (S.chW.properties && S.chW.properties.writeWithoutResponse)
+        ? '00001101（withoutRsp ✓）' : '00001101（withRsp 降级）';
+      setStatus('已连接', 'on');
+      log('sy', `已连接：${device.name || '(无名称)'}`);
+      banner('通道已建立，开始握手。若长时间无回包，先在手机上划掉「vivo耳机」App。', 'ok');
+
+      await handshake();
+      await bootstrap();
+      startPolling();
+    } catch (e) {
+      log('er', '连接失败：' + (e.message || e));
+      banner(explainError(e), 'err');
+      setStatus('未连接');
+      try { if (S.device && S.device.gatt.connected) S.device.gatt.disconnect(); } catch(_) {}
+      cleanup();
+    } finally {
+      el.btnConnect.disabled = false;
+    }
+  }
+
+  function explainError(e){
+    const m = (e && e.message) || String(e);
+    if (/User cancelled|chooser/i.test(m)) return '已取消选择设备。';
+    if (/NotFoundError/i.test(m)) return '没选到设备。带 “vivo / iQOO” 前缀的耳机没出现在列表里时，展开「连接信息」勾选「显示全部蓝牙设备」再试。';
+    if (/NetworkError|GATT operation failed|Connection failed/i.test(m)) {
+      return 'GATT 连不上：耳机很可能正被手机上的「vivo耳机」App 占用，先在后台划掉它，或关掉手机蓝牙再试。';
+    }
+    return '连接失败：' + m;
+  }
+
+  async function handshake(){
+    try {
+      const r = await request(VENDOR_GAIA, CMD.HANDSHAKE, [], 2000);
+      log('sy', `握手成功：${hex(r.payload)}`);
+    } catch (e) {
+      log('er', '握手 0x0300 无回包（继续尝试查询，但大概率没有状态）');
+      banner('握手超时：链路通了但协议没应答。多半是通道被别的客户端占用，或这不是 vivo GAIA 设备。', 'err');
+    }
+  }
+
+  async function bootstrap(){
+    const steps = [
+      ['电量', () => request(VENDOR_VIVO, CMD.BATTERY, [], 1500).then(r => renderBattery(parseBattery(r.payload)))],
+      ['降噪', () => request(VENDOR_VIVO, CMD.NOISE_Q, [0x00], 1500).then(r => renderNoise(parseNoise(r.payload)))],
+      ['音效', () => request(VENDOR_VIVO, CMD.EQ_Q, [], 1500).then(r => renderEq(r.payload[1] ?? r.payload[0]))],
+      ['佩戴', () => request(VENDOR_VIVO, CMD.WEAR_Q, [], 1500).then(r => renderWear(r.payload[1] ?? r.payload[0]))],
+      ['固件', () => request(VENDOR_VIVO, CMD.FIRMWARE, [], 1500).then(r => renderFirmware(r.payload))],
+      ['型号', () => request(VENDOR_VIVO, CMD.MODEL, [], 1500).then(r => renderModel(r.payload))],
+      ['佩戴检测', () => request(VENDOR_VIVO, CMD.WEAR_SW_Q, [], 1200).then(r => { if (r.payload.length >= 2) { S.wearSw = !!r.payload[r.payload.length-1]; renderSwitches(); } })],
+      ['游戏模式', () => request(VENDOR_VIVO, CMD.GAME_Q, [], 1200).then(r => { if (r.payload.length >= 2) { S.game = !!r.payload[r.payload.length-1]; renderSwitches(); } })],
+      ['多连接', () => request(VENDOR_VIVO, CMD.MULTI_Q, [], 1500).then(r => renderMulti(parseMulti(r.payload)))]
+    ];
+    for (const [name, fn] of steps) {
+      try { await fn(); }
+      catch (e) { log('er', `${name}：${e.message}`); }
+    }
+    el.devList.querySelectorAll('.empty').forEach(n => {
+      if (n.textContent === '读取中…') n.textContent = '没有读到设备列表';
+    });
+  }
+
+  function startPolling(){
+    stopPolling();
+    S.timer = setInterval(async () => {
+      if (!S.connected) return;
+      try {
+        const r = await request(VENDOR_VIVO, CMD.BATTERY, [], 1500);
+        renderBattery(parseBattery(r.payload));
+      } catch (_) {}
+    }, 15000);
+  }
+
+  function stopPolling(){ if (S.timer) { clearInterval(S.timer); S.timer = null; } }
+
+  function disconnect(){
+    try { if (S.device && S.device.gatt.connected) S.device.gatt.disconnect(); } catch(_) {}
+    onDisconnected();
+  }
+
+  function onDisconnected(){
+    cleanup();
+    setStatus('未连接');
+    log('er', '连接已断开');
+  }
+
+  function cleanup(){
+    stopPolling();
+    S.connected = false;
+    S.chW = S.chN = null; S.server = null;
+    S.pending.forEach(p => { clearTimeout(p.timer); p.reject(new Error('已断开')); });
+    S.pending.clear();
+    el.btnDisconnect.disabled = true;
+    el.btnRaw.disabled = true;
+    el.btnFind.disabled = true;
+    el.swWear.disabled = true;
+    el.swGame.disabled = true;
+    el.btnMultiRefresh.disabled = true;
+    ['battL','battR','battC'].forEach(id => {
+      const box = $(id); box.classList.add('stale');
+      box.querySelector('.v').textContent = '--';
+      box.querySelector('.bar i').style.width = '0%';
+    });
+    el.devList.innerHTML = '<div class="empty">未连接</div>';
+  }
+
+  /* ========== 原始命令台 ========== */
+  async function sendRaw(){
+    if (!S.connected) return;
+    try {
+      const bytes = parseHexInput(el.rawCmd.value.trim());
+      log('sy', '手动发送：' + hex(bytes));
+      await writeRaw(bytes);
+    } catch (e) {
+      banner('命令格式不对：' + e.message, 'err');
+    }
+  }
+
+  /* ========== 事件绑定 ========== */
+  el.btnConnect.addEventListener('click', connect);
+  el.btnDisconnect.addEventListener('click', disconnect);
+  el.btnClearLog.addEventListener('click', () => { el.log.innerHTML = ''; });
+  el.btnRaw.addEventListener('click', sendRaw);
+  el.rawCmd.addEventListener('keydown', e => { if (e.key === 'Enter') sendRaw(); });
+  el.btnFind.addEventListener('click', toggleFind);
+  el.swWear.addEventListener('click', toggleWear);
+  el.swGame.addEventListener('click', toggleGame);
+  el.btnMultiRefresh.addEventListener('click', refreshMulti);
+
+  el.noiseSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    setNoise(Number(b.dataset.mode));
+  });
+  el.ancSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || el.ancSeg.classList.contains('off')) return;
+    setNoise(0, Number(b.dataset.anc), S.trans ?? 1);
+  });
+  el.transSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || el.transSeg.classList.contains('off')) return;
+    setNoise(2, S.anc ?? 3, Number(b.dataset.trans));
+  });
+  el.eqSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    setEq(Number(b.dataset.eq));
+  });
+
+  // 「显示全部设备」开关（动态插到连接信息卡里，避免多改 HTML）
+  const infoCard = el.infoStats.closest('.card');
+  const opt = document.createElement('label');
+  opt.style.cssText = 'display:flex;align-items:center;gap:9px;margin-top:12px;font-size:12.5px;color:var(--txt-dim);cursor:pointer';
+  opt.innerHTML = '<input type="checkbox" id="chkAll" style="accent-color:#415cff;width:15px;height:15px"> 显示全部蓝牙设备（名字不是 vivo 开头时用）';
+  infoCard.appendChild(opt);
+  opt.querySelector('input').addEventListener('change', e => { S.findAll = e.target.checked; });
+
+  // 环境预检
+  if (!navigator.bluetooth) {
+    banner('当前浏览器不支持 Web Bluetooth。请用桌面 Chrome / Edge（≥89）或 Android Chrome 打开本页。', 'err');
+    el.btnConnect.disabled = true;
+  } else if (!window.isSecureContext) {
+    banner('Web Bluetooth 需要 HTTPS 或 localhost。', 'err');
+    el.btnConnect.disabled = true;
+  }
+
+  log('sy', 'vivo TWS 5 HiFi 控制台就绪，点「连接耳机」开始');
+  setStatus('未连接');
+  el.devList.innerHTML = '<div class="empty">未连接</div>';
+})();
+</script>
+</body>
+</html>

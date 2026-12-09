@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0d18">
+<title>连接自检 · vivo TWS 5 HiFi 控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1226'/%3E%3Ccircle cx='22' cy='32' r='9' fill='%23415cff'/%3E%3Ccircle cx='42' cy='32' r='9' fill='%2300d4ff'/%3E%3C/svg%3E">
+<style>
+  :root{--bg:#070a13;--card:rgba(19,27,48,.72);--brd:rgba(120,150,255,.16);--txt:#e8edff;--dim:#94a1c4;--mute:#63708f;--acc:#415cff;--ok:#2ee6a8;--warn:#ffb648;--bad:#ff5d73}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:radial-gradient(60vw 40vw at 8% -8%,#1c2a6b 0%,transparent 62%),radial-gradient(50vw 36vw at 96% 0%,#063a5c 0%,transparent 60%),var(--bg);color:var(--txt);
+    font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC",sans-serif;padding:22px 16px 60px}
+  .wrap{max-width:860px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:var(--mute);font-size:12.5px;letter-spacing:.5px;margin-bottom:20px}
+  .card{background:var(--card);border:1px solid var(--brd);border-radius:16px;padding:18px;margin-bottom:14px;backdrop-filter:blur(16px);box-shadow:0 16px 40px rgba(0,0,0,.42)}
+  .card h2{font-size:12.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim);margin:0 0 12px;font-weight:650}
+  .kv{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:7px 0;border-bottom:1px dashed rgba(255,255,255,.06)}
+  .kv:last-child{border:none}
+  .kv .k{color:var(--mute)}
+  .kv .v{font-family:ui-monospace,Menlo,monospace;text-align:right;word-break:break-all;max-width:62%}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+  .btn{padding:10px 16px;border-radius:11px;border:none;background:linear-gradient(150deg,#415cff,#3350ff);color:#fff;font:inherit;font-weight:600;font-size:13.5px;cursor:pointer;margin:4px 6px 4px 0}
+  .btn.ghost{background:rgba(255,255,255,.06);border:1px solid var(--brd);color:var(--txt)}
+  .btn:disabled{opacity:.42;cursor:not-allowed}
+  .log{height:260px;overflow:auto;background:rgba(4,7,16,.75);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:12px;
+    font:12px/1.7 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;color:#9fb0d6}
+  .log .tx{color:#7fa2ff}.log .rx{color:#5fe0b8}.log .er{color:#ff8b9c}.log .sy{color:#c39bff}
+  .note{font-size:12.5px;color:var(--mute);line-height:1.8;margin-top:10px}
+  a{color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>连接自检</h1>
+  <div class="sub">先判断「能不能连」，再谈「连上以后能干什么」</div>
+
+  <div class="card">
+    <h2>环境</h2>
+    <div class="kv"><span class="k">安全上下文</span><span class="v" id="envSecure">检测中…</span></div>
+    <div class="kv"><span class="k">navigator.bluetooth</span><span class="v" id="envBt">检测中…</span></div>
+    <div class="kv"><span class="k">页面地址</span><span class="v" id="envUrl">--</span></div>
+    <div class="kv"><span class="k">浏览器</span><span class="v" id="envUa">--</span></div>
+    <div class="kv"><span class="k">平台判断</span><span class="v" id="envPlatform">--</span></div>
+    <div class="note" id="envTip"></div>
+  </div>
+
+  <div class="card">
+    <h2>第 1 步 · 枚举设备</h2>
+    <button class="btn" id="btnScan">选择耳机并连接</button>
+    <button class="btn ghost" id="btnScanAll">显示全部设备</button>
+    <div class="note">
+      选择框里出现耳机 = 链路可见；出现但连不上 = 被手机的「vivo耳机」App 占着，先去后台划掉它。<br>
+      空的 = 耳机没在广播，或浏览器/系统不给蓝牙权限。
+    </div>
+    <div class="kv" style="margin-top:10px"><span class="k">设备名</span><span class="v" id="devName">--</span></div>
+    <div class="kv"><span class="k">GATT 连接</span><span class="v" id="devGatt">--</span></div>
+    <div class="kv"><span class="k">控制服务 00001100</span><span class="v" id="devSvc">--</span></div>
+    <div class="kv"><span class="k">写特征 00001101</span><span class="v" id="devW">--</span></div>
+    <div class="kv"><span class="k">通知特征 00001102</span><span class="v" id="devN">--</span></div>
+  </div>
+
+  <div class="card">
+    <h2>第 2 步 · 握手</h2>
+    <button class="btn" id="btnHandshake" disabled>发送 0x0300 握手</button>
+    <button class="btn ghost" id="btnTime" disabled>模拟时间应答</button>
+    <div class="note">握手用 GAIA 标准 vendor 0x000A：content = <code>00 0A 03 00</code>，期待 0x8300。没回包说明通道不通，不是命令错。</div>
+  </div>
+
+  <div class="card">
+    <h2>日志</h2>
+    <pre class="log" id="log"></pre>
+  </div>
+
+  <div class="note"><a href="./index.html">← 回到控制台</a></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const SVC='00001100-d102-11e1-9b23-00025b00a5a5', CH_W='00001101-d102-11e1-9b23-00025b00a5a5', CH_N='00001102-d102-11e1-9b23-00025b00a5a5';
+const $=id=>document.getElementById(id);
+const hex=u8=>Array.from(u8).map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join(' ');
+const logEl=$('log');
+let chW=null, chN=null, dev=null;
+
+function log(kind,msg){
+  const d=document.createElement('div');
+  const tag={tx:'TX',rx:'RX',er:'!!',sy:'--'}[kind]||'··';
+  d.innerHTML='<span class="'+kind+'">'+tag+'</span> <span class="'+kind+'">'+msg+'</span>';
+  logEl.appendChild(d); logEl.scrollTop=logEl.scrollHeight;
+}
+
+function set(id,text,cls){ const n=$(id); n.textContent=text; n.className='v'+(cls?' '+cls:''); }
+
+// 环境
+const secure=window.isSecureContext;
+set('envSecure', secure?'是（HTTPS / localhost）':'否（file:// 不行）', secure?'ok':'bad');
+set('envBt', navigator.bluetooth?'存在':'不存在', navigator.bluetooth?'ok':'bad');
+set('envUrl', location.href);
+const ua=navigator.userAgent;
+set('envUa', ua.length>120?ua.slice(0,120)+'…':ua);
+const isAndroid=/Android/i.test(ua), isIOS=/iPhone|iPad|iPod/i.test(ua);
+let platform='桌面 · 可用', cls='ok';
+if(isIOS){platform='iOS / iPadOS · 所有浏览器都是 WebKit，不支持';cls='bad';}
+else if(isAndroid){platform='Android · Chrome 可用（需「附近设备」权限）';cls='warn';}
+set('envPlatform', platform, cls);
+$('envTip').innerHTML = isIOS
+  ? 'iOS 没有 Web Bluetooth。Control 面板要在桌面 Chrome/Edge 或 Android Chrome 上打开。'
+  : (navigator.bluetooth ? '环境看起来正常。先点「选择耳机并连接」，再握手。' : '换 Chrome / Edge 再来。Firefox 需手动开 flag，Safari 不支持。');
+
+async function pick(all){
+  try{
+    log('sy','打开设备选择框…');
+    const opts = all ? {acceptAllDevices:true, optionalServices:[SVC]}
+      : {filters:[{namePrefix:'vivo'},{namePrefix:'iQOO'},{namePrefix:'iQOO TWS'}], optionalServices:[SVC]};
+    dev = await navigator.bluetooth.requestDevice(opts);
+    set('devName', dev.name || '(无名称)', '');
+    log('sy','选中：'+(dev.name||'(无名称)')+' id='+dev.id);
+    const server = await dev.gatt.connect();
+    set('devGatt','已连接','ok');
+    log('sy','GATT connected');
+    const svc = await server.getPrimaryService(SVC);
+    set('devSvc','找到','ok');
+    chW = await svc.getCharacteristic(CH_W);
+    chN = await svc.getCharacteristic(CH_N);
+    const pw = chW.properties || {};
+    set('devW', 'write='+!!pw.write+' / withoutRsp='+!!pw.writeWithoutResponse, pw.writeWithoutResponse?'ok':'warn');
+    set('devN','subscribe='+!!(chN.properties&&chN.properties.notify), 'ok');
+    await chN.startNotifications();
+    chN.addEventListener('characteristicvaluechanged', e=>{
+      const dv=e.target.value;
+      const b=new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength);
+      log('rx', hex(b));
+    });
+    $('btnHandshake').disabled=false; $('btnTime').disabled=false;
+    dev.addEventListener('gattserverdisconnected',()=>{ set('devGatt','已断开','bad'); log('er','连接断开'); });
+  }catch(e){
+    log('er','失败：'+(e.message||e));
+    if(/NetworkError|GATT/i.test(e.message||'')) log('sy','提示：耳机很可能被手机 App 占用，先在后台划掉「vivo耳机」。');
+  }
+}
+
+async function send(bytes){
+  if(!chW) return log('er','还没连上');
+  try{
+    const pw=chW.properties||{};
+    if(pw.writeWithoutResponse && chW.writeValueWithoutResponse) await chW.writeValueWithoutResponse(bytes);
+    else if(chW.writeValueWithResponse) await chW.writeValueWithResponse(bytes);
+    else await chW.writeValue(bytes);
+    log('tx', hex(bytes));
+  }catch(e){ log('er','写失败：'+(e.message||e)); }
+}
+
+$('btnScan').addEventListener('click',()=>pick(false));
+$('btnScanAll').addEventListener('click',()=>pick(true));
+$('btnHandshake').addEventListener('click',()=>send(new Uint8Array([0x00,0x0A,0x03,0x00])));
+$('btnTime').addEventListener('click',()=>{
+  const d=new Date(), y=d.getFullYear();
+  send(new Uint8Array([0x00,0x1B,0x05,0x09,Math.floor(y/100),y%100,d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()]));
+});
+log('sy','自检页就绪');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+# 调试产物
+*.log
+*.pcap
+*.pcapng
+*.btsnoop
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+*~
+
+# Python
+__pycache__/
+*.pyc
