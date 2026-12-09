@@ -723,8 +723,10 @@
   }
 
   function modelName(id){
-    const map = {192:'TWS 5 / DPD2523_BASE', 203:'TWS 5 HiFi / DPD2523_TOP'};
-    return map[id] || '';
+    // 只写有据可查的：192 是 TWS 5（DPD2523_BASE）。203 疑似 HiFi，未真机确认就标"疑似"。
+    if (id === 192) return 'TWS 5 / DPD2523_BASE';
+    if (id === 203) return '疑似 TWS 5 HiFi（待实测）';
+    return '';
   }
 
   function renderModel(p){
