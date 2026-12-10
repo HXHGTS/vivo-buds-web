@@ -191,9 +191,11 @@
     <button class="btn ghost" id="btnSerialAll">全部串口/蓝牙端口</button>
     <button class="btn ghost" id="btnScan">BLE 扫描（vivo/1100）</button>
     <button class="btn ghost" id="btnScanAll">BLE 全部设备</button>
+    <button class="btn ghost" id="btnDisconnect" title="释放当前通道，耳机单槽腾出来后手机 App / 控制台才能接管">断开连接</button>
     <div class="note">
       <b>Windows 电脑端注意</b>：耳机配对并连上 Windows 后通常停止发送 BLE 广播，所以「BLE 扫描」会空空如也、开关蓝牙也没用。请改点<b>「经典蓝牙 RFCOMM（00000837）」</b>，它会直接从系统已配对设备里列出 <code>vivo TWS 5 Hi-Fi</code>。<br>
-      出现但打开/握手失败 = 手机上的「vivo耳机」App 正占着通道，先在后台划掉它。
+      出现但打开/握手失败 = 手机上的「vivo耳机」App 正占着通道，先在后台划掉它。<br>
+      <b>「断开连接」</b>会释放本页占用的通道（RFCOMM / BLE / 本地桥，含建链中的桥），耳机单槽腾出来后手机 App 或控制台才能接管。
     </div>
     <div class="kv" style="margin-top:10px"><span class="k">当前通道</span><span class="v" id="devMode">--</span></div>
     <div class="kv"><span class="k">设备 / 端口</span><span class="v" id="devName">--</span></div>
@@ -227,7 +229,7 @@ const $=id=>document.getElementById(id);
 const hex=u8=>Array.from(u8).map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join(' ');
 const logEl=$('log');
 let chW=null, chN=null, dev=null, port=null, writer=null, reader=null, mode=null;
-let bridgeWs=null, bridgeProbing=false;
+let bridgeWs=null, bridgeProbing=false, bridgeCancel=false, bridgeCancelFn=null;
 
 function log(kind,msg){
   const d=document.createElement('div');
@@ -254,13 +256,42 @@ $('envTip').innerHTML = isIOS
   : (navigator.serial ? '桌面环境正常。先点「经典蓝牙 RFCOMM（00000837）」直连已配对耳机。' : (navigator.bluetooth ? '当前仅 BLE 可用，点「BLE 扫描」。' : '换 Chrome / Edge（≥117）再来。'));
 
 async function closeCurrent(){
+  const p=port, r=reader, w=writer, d=dev, ws=bridgeWs;
   mode=null; chW=chN=null;
-  try{ if(reader) await reader.cancel(); }catch(_){}
-  try{ if(writer) writer.releaseLock(); }catch(_){}
-  try{ if(port) await port.close(); }catch(_){}
-  try{ if(dev&&dev.gatt&&dev.gatt.connected) dev.gatt.disconnect(); }catch(_){}
-  try{ if(bridgeWs) bridgeWs.close(); }catch(_){}
-  reader=writer=port=dev=bridgeWs=null;
+  port=reader=writer=dev=bridgeWs=null;
+  try{ if(r) await r.cancel(); }catch(_){}
+  try{ if(r) r.releaseLock(); }catch(_){}
+  try{ if(w) w.releaseLock(); }catch(_){}
+  try{ if(p) await p.close(); }catch(_){}
+  try{ if(d&&d.gatt&&d.gatt.connected) d.gatt.disconnect(); }catch(_){}
+  try{ if(ws){ ws.onclose=null; ws.onmessage=null; ws.close(); } }catch(_){}
+}
+
+/* 主动断开当前通道（RFCOMM / BLE / 本地桥），把耳机单槽让给手机 App 或控制台 */
+async function disconnectLink(){
+  const was=mode;
+  const hadPort=!!port, hadDev=!!dev, hadWs=!!bridgeWs;
+  const cancelled=!!bridgeCancelFn;      /* 是否有正在建链的 useBridge */
+  bridgeCancel=true;                     /* 让它不要当成失败 */
+  if(bridgeCancelFn){ try{ bridgeCancelFn(); }catch(_){} }  /* 结束挂起的 ready 等待 */
+  await closeCurrent();
+  set('devMode','--');
+  set('devName','--');
+  set('devGatt', was ? '已断开' : '--', was ? 'bad' : '');
+  set('devSvc','--'); set('devW','--'); set('devN','--');
+  $('btnHandshake').disabled=true; $('btnBatt').disabled=true;
+  $('btnCodec').disabled=true; $('btnTime').disabled=true;
+  if(was==='bridge') set('brChan','通道已断开','bad');
+  if(was){
+    const name={bridge:'本地桥',rfcomm:'经典蓝牙 RFCOMM',gatt:'BLE GATT'}[was]||was;
+    log('sy','已断开 '+name+'，耳机通道已释放');
+  }else if(cancelled){
+    /* useBridge 的 catch 已输出「已取消本地桥连接」 */
+  }else if(hadPort||hadDev||hadWs){
+    log('sy','已清理残留连接，通道已释放');
+  }else{
+    log('sy','当前没有活动连接');
+  }
 }
 
 /* ========== 本地桥检测（127.0.0.1:8765，见 bridge/README.md） ========== */
@@ -301,6 +332,10 @@ async function probeBridge(){
   if(mode==='bridge' && bridgeWs && bridgeWs.readyState===WebSocket.OPEN){
     set('brSvc','在线（已作为当前通道）','ok');
     log('sy','本地桥已在通道中使用，跳过重复探测');
+    return;
+  }
+  if(bridgeWs && bridgeWs.readyState===WebSocket.OPEN){
+    log('sy','本地桥正在连接耳机，先点「断开连接」或等它出结果');
     return;
   }
   bridgeProbing=true;
@@ -380,6 +415,8 @@ async function useBridge(){
   log('sy','用本地桥连接耳机 → '+url);
   const ws=new WebSocket(url);
   ws.binaryType='arraybuffer';
+  bridgeWs=ws;              /* 连接中也挂上引用，随时可被「断开连接」取消 */
+  bridgeCancel=false;
   try{
     await new Promise((res,rej)=>{
       const timer=setTimeout(()=>rej(new Error('2.5 秒内没有 WebSocket 响应')),2500);
@@ -389,19 +426,33 @@ async function useBridge(){
     set('brSvc','在线','ok');
     const ready=await new Promise(res=>{
       const timer=setTimeout(()=>res({type:'timeout'}),30000);
-      ws.addEventListener('message',function onMsg(ev){
+      function done(m){
+        clearTimeout(timer);
+        ws.removeEventListener('message',onMsg);
+        ws.removeEventListener('close',onClose);
+        if(bridgeCancelFn===cancel) bridgeCancelFn=null;
+        res(m);
+      }
+      /* 桥重试 RFCOMM 时会占住服务端线程，close 帧得不到及时回应；
+         断开按钮直接调这个钩子结束等待，不等浏览器的 close 事件 */
+      function cancel(){ done({type:'error',message:'已取消'}); }
+      bridgeCancelFn=cancel;
+      function onMsg(ev){
         if(typeof ev.data!=='string') return;
         let m=null;
         try{ m=JSON.parse(ev.data); }catch(_){ return; }
         if(!m) return;
-        if((m.type==='status'&&m.state==='ready')||m.type==='error'){
-          clearTimeout(timer); ws.removeEventListener('message',onMsg); res(m);
-        }else if(m.type==='status'){
+        if((m.type==='status'&&m.state==='ready')||m.type==='error') done(m);
+        else if(m.type==='status'){
           set('brChan',m.message||m.state,'warn');
           log('sy','本地桥：'+(m.message||m.state));
         }
-      });
+      }
+      function onClose(){ done({type:'error',message:'连接已中断'}); }
+      ws.addEventListener('message',onMsg);
+      ws.addEventListener('close',onClose);
     });
+    if(bridgeCancel) throw new Error('已取消');
     if(ready.type==='error') throw new Error(ready.message||'桥回执错误');
     if(ready.type==='timeout') throw new Error('30 秒内没连上耳机 RFCOMM（可能被手机 App 占用或未开机）');
     bridgeWs=ws;
@@ -436,11 +487,20 @@ async function useBridge(){
     };
     log('sy','本地桥通道已接管，可直接点「发送 0x0300 握手」');
   }catch(e){
-    set('brSvc','在线但通道失败','warn');
-    set('brChan',e.message||'失败','bad');
-    log('er','用桥连接失败：'+(e.message||e));
+    if(bridgeCancel){
+      set('brSvc','已取消','');
+      set('brPair','--'); set('brChan','已取消','');
+      log('sy','已取消本地桥连接');
+    }else{
+      set('brSvc','在线但通道失败','warn');
+      set('brChan',e.message||'失败','bad');
+      log('er','用桥连接失败：'+(e.message||e));
+    }
     try{ ws.close(); }catch(_){}
+    if(bridgeWs===ws) bridgeWs=null;
   }finally{
+    bridgeCancel=false;
+    bridgeCancelFn=null;
     $('btnBridgeUse').disabled=false;
   }
 }
@@ -475,8 +535,8 @@ async function pickSerial(all){
             if(done) break;
             if(value&&value.length) log('rx', hex(value));
           }
-        }catch(e){ log('er','读取结束：'+(e.message||e)); break; }
-        finally{ try{reader.releaseLock();}catch(_){} }
+        }catch(e){ if(mode==='rfcomm') log('er','读取结束：'+(e.message||e)); break; }
+        finally{ try{ if(reader) reader.releaseLock(); }catch(_){} }
       }
     })();
   }catch(e){
@@ -513,7 +573,11 @@ async function pickBle(all){
     });
     mode='gatt';
     $('btnHandshake').disabled=false; $('btnBatt').disabled=false; $('btnCodec').disabled=false; $('btnTime').disabled=false;
-    dev.addEventListener('gattserverdisconnected',()=>{ set('devGatt','已断开','bad'); log('er','连接断开'); });
+    const thisDev=dev;
+    dev.addEventListener('gattserverdisconnected',()=>{
+      if(dev!==thisDev) return;   /* 主动断开时 dev 已置空，不再重复报错 */
+      set('devGatt','已断开','bad'); log('er','连接断开');
+    });
   }catch(e){
     log('er','BLE 失败：'+(e.message||e));
     if(/NotFoundError/i.test(e.message||'')) log('sy','提示：Windows 上已配对耳机常不发 BLE 广播，请改用「经典蓝牙 RFCOMM（00000837）」。');
@@ -564,6 +628,7 @@ $('btnSerial').addEventListener('click',()=>pickSerial(false));
 $('btnSerialAll').addEventListener('click',()=>pickSerial(true));
 $('btnBridgeProbe').addEventListener('click',probeBridge);
 $('btnBridgeUse').addEventListener('click',useBridge);
+$('btnDisconnect').addEventListener('click',disconnectLink);
 $('btnScan').addEventListener('click',()=>pickBle(false));
 $('btnScanAll').addEventListener('click',()=>pickBle(true));
 $('btnHandshake').addEventListener('click',()=>sendGaia(4,0x000A,0x0300,[]));
