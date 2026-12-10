@@ -78,7 +78,7 @@ function Stop-BridgeProcesses {
     return $found
 }
 
-function New-Shortcut([string]$path, [string]$target, [string]$workdir, [int]$windowStyle) {
+function New-Shortcut([string]$path, [string]$target, [string]$workdir, [int]$windowStyle, [string]$arguments = '') {
     $parent = Split-Path -Parent $path
     if (-not (Test-Path -LiteralPath $parent)) {
         [void](New-Item -ItemType Directory -Force -Path $parent)
@@ -89,6 +89,7 @@ function New-Shortcut([string]$path, [string]$target, [string]$workdir, [int]$wi
     $lnk.WorkingDirectory = $workdir
     $lnk.Description = 'vivo TWS local RFCOMM bridge (http://127.0.0.1:8765/)'
     $lnk.WindowStyle = $windowStyle
+    if ($arguments) { $lnk.Arguments = $arguments }
     $lnk.Save()
 }
 
@@ -205,7 +206,7 @@ Write-Ok "Python: $pythonExe"
 
 # ------------------------------------------------------------------ files
 
-$required = @('bridge.py', 'start.cmd', 'README.md')
+$required = @('bridge.py', 'start.cmd', 'stop.cmd', 'README.md')
 foreach ($name in $required) {
     $src = Join-Path $SourceDir $name
     if (-not (Test-Path -LiteralPath $src)) {
@@ -253,16 +254,32 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($runPath, $runContent, $utf8NoBom)
 Write-Ok "Launcher: $runPath"
 
+# Background mode: prefer pythonw (GUI subsystem: no console, no taskbar entry)
+$pythonwExe = Join-Path (Split-Path -Parent $pythonExe) 'pythonw.exe'
+$logPath = Join-Path $InstallDir 'bridge.log'
+$useHidden = Test-Path -LiteralPath $pythonwExe
+if ($useHidden) {
+    $shortcutTarget = $pythonwExe
+    $shortcutArgs = "-u `"$InstallDir\bridge.py`" --log-file `"$logPath`""
+    $shortcutWindow = 1
+    Write-Ok "Background launcher: $pythonwExe (no console)"
+} else {
+    $shortcutTarget = $runPath
+    $shortcutArgs = ''
+    $shortcutWindow = 7
+    Write-Warn 'pythonw.exe not found; shortcuts fall back to a minimized console.'
+}
+
 # -------------------------------------------------------------- shortcuts
 
 if (-not $NoShortcut) {
     Write-Step 'Creating shortcuts...'
     $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) $LinkName
-    New-Shortcut $startMenu $runPath $InstallDir 1
+    New-Shortcut $startMenu $shortcutTarget $InstallDir $shortcutWindow $shortcutArgs
     Write-Ok "Start Menu: $startMenu"
 
     $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) $LinkName
-    New-Shortcut $desktop $runPath $InstallDir 1
+    New-Shortcut $desktop $shortcutTarget $InstallDir $shortcutWindow $shortcutArgs
     Write-Ok "Desktop:    $desktop"
 }
 
@@ -275,8 +292,12 @@ if ($NoAutostart) {
         Write-Ok 'Autostart disabled (nothing to remove).'
     }
 } else {
-    New-Shortcut $startupLink $runPath $InstallDir 7
-    Write-Ok "Autostart:  $startupLink (minimized at logon)"
+    New-Shortcut $startupLink $shortcutTarget $InstallDir $shortcutWindow $shortcutArgs
+    if ($useHidden) {
+        Write-Ok "Autostart:  $startupLink (hidden, no taskbar)"
+    } else {
+        Write-Ok "Autostart:  $startupLink (minimized at logon)"
+    }
 }
 
 # ------------------------------------------------------------- smoke test
@@ -329,6 +350,10 @@ if ($NoAutostart) {
     Write-Host '  Logon  : autostart disabled'
 } else {
     Write-Host '  Logon  : autostart ON (install.cmd -NoAutostart to disable)'
+}
+if ($useHidden) {
+    Write-Host "  Log    : $logPath"
+    Write-Host "  Stop   : $InstallDir\stop.cmd  (or run.cmd --stop)"
 }
 Write-Host '  Remove : install.cmd -Uninstall'
 exit 0

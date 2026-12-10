@@ -16,9 +16,14 @@ GAIA 命令发过去永远不会有回包 —— 于是页面表现为「端口�
 2. 进入 `vivo-buds-web\bridge\`，双击 `install.cmd`。
 3. 之后从桌面 / 开始菜单的 **「vivo TWS Bridge」** 启动，浏览器打开 <http://127.0.0.1:8765/>。
 
-安装位置 `%LOCALAPPDATA%\vivo-buds-bridge`，会创建桌面 + 开始菜单快捷方式，并**默认加入开机自启**
-（启动目录快捷方式，登录后最小化运行）。不需要自启就运行 `install.cmd -NoAutostart`。
-卸载运行 `uninstall.cmd`（会停掉桥进程，并删除快捷方式与自启项）。
+安装位置 `%LOCALAPPDATA%\vivo-buds-bridge`，会创建桌面 + 开始菜单快捷方式，并**默认加入开机自启**。
+快捷方式用 `pythonw.exe` 启动，**没有控制台窗口，也不会出现在任务栏**；日志写到安装目录的
+`bridge.log`（超过 2MB 自动轮转）。不需要自启就运行 `install.cmd -NoAutostart`。
+
+停止后台桥：双击 `stop.cmd`，或运行 `run.cmd --stop`。想看前台日志就用 `run.cmd`
+（会开一个控制台窗口）。卸载运行 `uninstall.cmd`（停进程，删快捷方式与自启项）。
+
+> 如果系统里找不到 `pythonw.exe`，安装器会退回“最小化控制台”模式（会出现在任务栏）。
 
 安装器会自动找 Python 3（py / python / python.org 安装目录 / mise uv-python），
 找不到会明确报错，不会静默失败。

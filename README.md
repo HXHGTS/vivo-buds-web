@@ -57,8 +57,9 @@ Chrome 117+ 名义上支持自定义 RFCOMM 服务，但在部分 Windows 机器
 GAIA 命令发过去永远没有回包。这时用仓库里的本地桥：
 
 **安装版（推荐）**：下载 [bridge/vivo-bridge.zip](bridge/vivo-bridge.zip)，解压后运行
-`vivo-buds-web\bridge\install.cmd`。安装会创建桌面 / 开始菜单快捷方式，并**默认加入开机自启**
-（登录后最小化运行）；不需要自启用 `install.cmd -NoAutostart`。`uninstall.cmd` 卸载并清理自启项。
+`vivo-buds-web\bridge\install.cmd`。安装会创建桌面 / 开始菜单快捷方式，并**默认加入开机自启**；
+快捷方式用 `pythonw.exe` **后台运行，没有控制台、不进任务栏**，日志在安装目录 `bridge.log`。
+停止用 `stop.cmd`，不需要自启用 `install.cmd -NoAutostart`，`uninstall.cmd` 卸载并清理自启项。
 
 **免安装**：在仓库目录运行 `bridge\start.cmd`。
 

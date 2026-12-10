@@ -29,6 +29,7 @@ import struct
 import sys
 import threading
 import time
+import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 try:
@@ -261,6 +262,76 @@ def ws_recv(f) -> tuple[int, bytes] | None:
     return op, data
 
 
+# ---------------------------------------------------------------- 日志 -------
+
+class _Tee:
+    """同时写控制台与日志文件；pythonw 下控制台流是 None，自动跳过。"""
+
+    def __init__(self, *streams):
+        self._streams = [s for s in streams if s is not None]
+
+    def write(self, data):
+        for stream in self._streams:
+            try:
+                stream.write(data)
+            except Exception:  # noqa: BLE001
+                pass
+        return len(data)
+
+    def flush(self):
+        for stream in self._streams:
+            try:
+                stream.flush()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def setup_log(path: str | None) -> None:
+    """后台运行时（pythonw）没有控制台，日志必须落文件。"""
+    target = path
+    if not target and (sys.stdout is None or sys.stderr is None):
+        target = os.path.join(_HERE, "bridge.log")
+    if not target:
+        return
+    try:
+        if os.path.exists(target) and os.path.getsize(target) > 2 * 1024 * 1024:
+            try:
+                os.replace(target, target + ".1")
+            except OSError:
+                pass
+        log = open(target, "a", encoding="utf-8", buffering=1)
+    except OSError:
+        return
+    if path:
+        sys.stdout = _Tee(sys.stdout, log)
+        sys.stderr = _Tee(sys.stderr, log)
+    else:
+        sys.stdout = log
+        sys.stderr = log
+
+
+def stop_running(port: int) -> int:
+    """通过 /bridge/health 找到 PID 并停止（后台运行时没有窗口可关）。"""
+    url = f"http://127.0.0.1:{port}/bridge/health"
+    try:
+        with urllib.request.urlopen(url, timeout=3) as resp:
+            data = json.load(resp)
+    except Exception:  # noqa: BLE001
+        print("桥没有在运行。")
+        return 0
+    if not isinstance(data, dict) or "service" not in data or not data.get("pid"):
+        print("8765 端口上的不是本桥（health 字段不匹配），不处理。")
+        return 1
+    pid = int(data["pid"])
+    try:
+        os.kill(pid, 15)
+    except OSError as exc:
+        print(f"停止失败（PID {pid}）：{exc}")
+        return 1
+    print(f"已停止桥进程 PID {pid}。")
+    return 0
+
+
 # -------------------------------------------------------- 单实例（Windows） ----
 
 _MUTEX_HANDLE = None
@@ -456,7 +527,14 @@ def main() -> int:
     ap.add_argument("--listen", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
     ap.add_argument("--port", type=int, default=8765, help="监听端口（默认 8765）")
     ap.add_argument("--service", default=DEFAULT_SERVICE, help="RFCOMM 服务 UUID")
+    ap.add_argument("--log-file", help="日志文件（后台/开机自启用）")
+    ap.add_argument("--stop", action="store_true", help="停止已在运行的桥")
     args = ap.parse_args()
+
+    if args.stop:
+        return stop_running(args.port)
+
+    setup_log(args.log_file)
 
     if os.name != "nt":
         print("这个桥依赖 Windows 的 AF_BTH RFCOMM，只能在 Windows 上跑。", file=sys.stderr)
@@ -488,7 +566,7 @@ def main() -> int:
     print(f"  耳机：{mac or '（未配对，配对后重连）'}  {label if label and label != args.mac else ''}")
     print(f"  服务：{args.service}")
     print(f"  页面：http://{args.listen}:{args.port}/")
-    print("  Ctrl+C 退出")
+    print("  Ctrl+C 退出；后台实例用 --stop 停止")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

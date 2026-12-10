@@ -14,12 +14,12 @@ if not defined PY (
   )
 )
 if not defined PY (
-  echo [x] 找不到可用的 Python 3。装一个，或用 --mac 参数手动指定。
+  echo [x] Python 3 not found.
   pause
   exit /b 1
 )
 
-echo 使用解释器：%PY%
+echo Using Python: %PY%
 echo.
 %PY% "%~dp0bridge.py" %*
 echo.
