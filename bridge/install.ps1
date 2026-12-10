@@ -2,8 +2,8 @@
 <#
 vivo TWS local RFCOMM bridge - installer (Windows PowerShell 5.1 compatible)
 
-  install.ps1                     install for current user
-  install.ps1 -Autostart          also start with Windows
+  install.ps1                     install for current user (autostart ON by default)
+  install.ps1 -NoAutostart        do not start with Windows
   install.ps1 -NoShortcut         skip Start Menu / Desktop shortcuts
   install.ps1 -Uninstall          remove files, shortcuts and running bridge
 
@@ -14,6 +14,7 @@ The script is ASCII-only on purpose: PS 5.1 reads BOM-less UTF-8 as GBK.
 param(
     [string]$InstallDir,
     [switch]$Autostart,
+    [switch]$NoAutostart,
     [switch]$NoShortcut,
     [switch]$Uninstall
 )
@@ -265,10 +266,17 @@ if (-not $NoShortcut) {
     Write-Ok "Desktop:    $desktop"
 }
 
-if ($Autostart) {
-    $startup = Join-Path ([Environment]::GetFolderPath('Startup')) $LinkName
-    New-Shortcut $startup $runPath $InstallDir 7
-    Write-Ok "Autostart:  $startup (minimized)"
+$startupLink = Join-Path ([Environment]::GetFolderPath('Startup')) $LinkName
+if ($NoAutostart) {
+    if (Test-Path -LiteralPath $startupLink) {
+        Remove-Item -LiteralPath $startupLink -Force
+        Write-Ok 'Autostart shortcut removed.'
+    } else {
+        Write-Ok 'Autostart disabled (nothing to remove).'
+    }
+} else {
+    New-Shortcut $startupLink $runPath $InstallDir 7
+    Write-Ok "Autostart:  $startupLink (minimized at logon)"
 }
 
 # ------------------------------------------------------------- smoke test
@@ -317,5 +325,10 @@ Write-Ok 'Install finished.'
 Write-Host "  Folder : $InstallDir"
 Write-Host "  Start  : $runPath"
 Write-Host "  Open   : http://127.0.0.1:8765/"
+if ($NoAutostart) {
+    Write-Host '  Logon  : autostart disabled'
+} else {
+    Write-Host '  Logon  : autostart ON (install.cmd -NoAutostart to disable)'
+}
 Write-Host '  Remove : install.cmd -Uninstall'
 exit 0

@@ -261,6 +261,31 @@ def ws_recv(f) -> tuple[int, bytes] | None:
     return op, data
 
 
+# -------------------------------------------------------- 单实例（Windows） ----
+
+_MUTEX_HANDLE = None
+
+
+def single_instance_guard(port: int) -> bool:
+    """同一端口只允许一个桥实例：自启 + 手动双击会撞端口，Windows 的
+    SO_REUSEADDR 还允许两个进程同时监听，必须用命名互斥量兜住。"""
+    global _MUTEX_HANDLE
+    if os.name != "nt":
+        return True
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.CreateMutexW(None, False, f"Local\\vivo-buds-bridge-{port}")
+    if not handle:
+        return True
+    if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        kernel32.CloseHandle(handle)
+        return False
+    _MUTEX_HANDLE = handle
+    return True
+
+
 # ---------------------------------------------------------------- HTTP ------
 
 class BridgeHandler(SimpleHTTPRequestHandler):
@@ -326,6 +351,16 @@ class BridgeHandler(SimpleHTTPRequestHandler):
 
         def send_json(obj):
             ws_send(sock, 0x1, json.dumps(obj, ensure_ascii=False).encode("utf-8"), lock)
+
+        # 开机自启时可能还没配对耳机：先把页面服务起来，等用户配对后再连
+        if not STATE["addr"]:
+            send_json({"type": "error",
+                       "message": "没有找到已配对的 vivo / iQOO 耳机。请先在 Windows 蓝牙设置里配对，再点「本地桥连接」。"})
+            try:
+                ws_send(sock, 0x8, b"", lock)
+            except OSError:
+                pass
+            return
 
         # 耳机端 RFCOMM 是单槽，上一连接释放可能要几秒：先连上再告诉网页 ready，
         # 避免网页的 0x0300 握手抢在 RFCOMM 建立之前超时。
@@ -427,18 +462,30 @@ def main() -> int:
         print("这个桥依赖 Windows 的 AF_BTH RFCOMM，只能在 Windows 上跑。", file=sys.stderr)
         return 2
 
+    if not single_instance_guard(args.port):
+        print(f"桥已经在运行（端口 {args.port}），直接打开 http://127.0.0.1:{args.port}/ 即可。",
+              file=sys.stderr)
+        return 0
+
+    addr, label = 0, ""
     try:
         addr, label = pick_mac(args.mac)
     except RuntimeError as exc:
-        print(f"错误：{exc}", file=sys.stderr)
-        return 1
+        # 自启场景：登录时耳机可能还没配对/开机，桥仍要提供页面，配对后重连即可
+        print(f"[!] {exc}（桥仍会启动，配对耳机后重新点「本地桥连接」）", file=sys.stderr)
 
-    mac = ":".join(f"{(addr >> (8 * (5 - i))) & 0xFF:02X}" for i in range(6))
+    mac = ":".join(f"{(addr >> (8 * (5 - i))) & 0xFF:02X}" for i in range(6)) if addr else ""
     STATE.update(mac=mac, addr=addr, service=args.service)
 
-    httpd = make_server(args.listen, args.port)
+    try:
+        httpd = make_server(args.listen, args.port)
+    except OSError as exc:
+        print(f"端口 {args.port} 已被占用：{exc}（可能桥已经在运行，直接打开 http://127.0.0.1:{args.port}/ 即可）",
+              file=sys.stderr)
+        return 0
+
     print("vivo TWS 本地桥已启动")
-    print(f"  耳机：{mac}  {label if label and label != args.mac else ''}")
+    print(f"  耳机：{mac or '（未配对，配对后重连）'}  {label if label and label != args.mac else ''}")
     print(f"  服务：{args.service}")
     print(f"  页面：http://{args.listen}:{args.port}/")
     print("  Ctrl+C 退出")
