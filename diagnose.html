@@ -169,6 +169,23 @@
   </div>
 
   <div class="card">
+    <h2>连接桥 · 本机辅助服务检测</h2>
+    <button class="btn" id="btnBridgeProbe">检测本地桥</button>
+    <button class="btn ghost" id="btnBridgeUse">用桥连接耳机</button>
+    <a class="btn ghost" id="btnBridgeDownload" href="./bridge/vivo-bridge.zip" download style="display:inline-block;text-decoration:none">下载本地桥</a>
+    <div class="kv" style="margin-top:10px"><span class="k">桥地址</span><span class="v" id="brUrl">--</span></div>
+    <div class="kv"><span class="k">桥服务</span><span class="v" id="brSvc">未检测</span></div>
+    <div class="kv"><span class="k">耳机配对</span><span class="v" id="brPair">--</span></div>
+    <div class="kv"><span class="k">耳机通道</span><span class="v" id="brChan">--</span></div>
+    <div class="kv"><span class="k">HTTP 健康端点</span><span class="v" id="brHealth">--</span></div>
+    <div class="note" id="brTip">
+      本地桥是电脑上只监听 <code>127.0.0.1:8765</code> 的小服务：Chrome 枚举不到 <code>00000837</code> 时由它直连耳机 RFCOMM。
+      「检测本地桥」只建立一次 WebSocket 并把桥回执读回来，判定完立即断开（会短暂占用耳机通道）；「用桥连接耳机」则保持通道，供下面握手 / 电量按钮使用。<br>
+      检测失败先查三件事：桥没装（先「下载本地桥」并运行 <code>bridge\install.cmd</code>）、没启动（<code>bridge\start.cmd</code>）、或浏览器拦了本地网络访问。
+    </div>
+  </div>
+
+  <div class="card">
     <h2>第 1 步 · 枚举设备（桌面端首选经典蓝牙 RFCOMM）</h2>
     <button class="btn" id="btnSerial">经典蓝牙 RFCOMM（00000837）</button>
     <button class="btn ghost" id="btnSerialAll">全部串口/蓝牙端口</button>
@@ -210,6 +227,7 @@ const $=id=>document.getElementById(id);
 const hex=u8=>Array.from(u8).map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join(' ');
 const logEl=$('log');
 let chW=null, chN=null, dev=null, port=null, writer=null, reader=null, mode=null;
+let bridgeWs=null, bridgeProbing=false;
 
 function log(kind,msg){
   const d=document.createElement('div');
@@ -241,7 +259,190 @@ async function closeCurrent(){
   try{ if(writer) writer.releaseLock(); }catch(_){}
   try{ if(port) await port.close(); }catch(_){}
   try{ if(dev&&dev.gatt&&dev.gatt.connected) dev.gatt.disconnect(); }catch(_){}
-  reader=writer=port=dev=null;
+  try{ if(bridgeWs) bridgeWs.close(); }catch(_){}
+  reader=writer=port=dev=bridgeWs=null;
+}
+
+/* ========== 本地桥检测（127.0.0.1:8765，见 bridge/README.md） ========== */
+function bridgeLocalHost(){
+  const h=location.hostname;
+  return h==='127.0.0.1'||h==='localhost'||h==='::1'||h==='[::1]';
+}
+/* 只有页面本身就是桥托管的（127.0.0.1:8765）才走同源，否则直连默认端口 */
+function bridgeServedHere(){
+  return bridgeLocalHost() && location.port==='8765';
+}
+function bridgeWsUrl(){
+  return bridgeServedHere()
+    ? (location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws'
+    : 'ws://127.0.0.1:8765/ws';
+}
+
+/* 健康端点只做附加信息：跨源读 JSON 受 CORS/PNA 限制，最终以 WebSocket 判定为准 */
+async function probeBridgeHealth(){
+  set('brHealth','探测中…','warn');
+  try{
+    if(bridgeServedHere()){
+      const r=await fetch('/bridge/health',{cache:'no-store'});
+      const j=await r.json();
+      if(j&&j.ok){ set('brHealth','ok · PID '+(j.pid||'?'),'ok'); return; }
+      set('brHealth','HTTP 有回包，但不是 vivo 桥','warn');
+      return;
+    }
+    await fetch('http://127.0.0.1:8765/bridge/health',{mode:'no-cors',cache:'no-store'});
+    set('brHealth','端点可达（跨源读不到内容）','ok');
+  }catch(e){
+    set('brHealth','不可达 / 被本地网络权限拦截','warn');
+  }
+}
+
+async function probeBridge(){
+  if(bridgeProbing) return;
+  if(mode==='bridge' && bridgeWs && bridgeWs.readyState===WebSocket.OPEN){
+    set('brSvc','在线（已作为当前通道）','ok');
+    log('sy','本地桥已在通道中使用，跳过重复探测');
+    return;
+  }
+  bridgeProbing=true;
+  $('btnBridgeProbe').disabled=true;
+  const url=bridgeWsUrl();
+  set('brUrl',url);
+  set('brSvc','探测中…','warn');
+  set('brPair','--'); set('brChan','--');
+  log('sy','连接桥检测 → '+url);
+  probeBridgeHealth();
+  const t0=performance.now();
+  let ws=null;
+  try{
+    ws=new WebSocket(url);
+    ws.binaryType='arraybuffer';
+    await new Promise((res,rej)=>{
+      const timer=setTimeout(()=>rej(new Error('2.5 秒内没有 WebSocket 响应')),2500);
+      ws.onopen=()=>{ clearTimeout(timer); res(); };
+      ws.onerror=()=>{ clearTimeout(timer); rej(new Error('无法连接 '+url)); };
+    });
+    const ms=Math.round(performance.now()-t0);
+    set('brSvc','在线 · '+ms+' ms','ok');
+    log('sy','本地桥在线（'+ms+' ms），等桥回执…');
+    const first=await new Promise(res=>{
+      const timer=setTimeout(()=>res(null),7000);
+      ws.addEventListener('message',function onMsg(ev){
+        if(typeof ev.data!=='string') return;
+        let m=null;
+        try{ m=JSON.parse(ev.data); }catch(_){ return; }
+        if(!m) return;
+        if(m.type==='status'||m.type==='error'){
+          clearTimeout(timer); ws.removeEventListener('message',onMsg); res(m);
+        }
+      });
+    });
+    if(!first){
+      set('brPair','未知','warn');
+      set('brChan','桥在线但 7 秒内未给状态','warn');
+      log('er','桥在线，但没收到状态回执');
+    }else if(first.type==='error'){
+      set('brPair','未找到 / 连接失败','bad');
+      set('brChan',first.message||'错误','bad');
+      log('er','桥回执错误：'+(first.message||''));
+    }else if(first.state==='ready'){
+      set('brPair','已找到','ok');
+      set('brChan','RFCOMM 已就绪','ok');
+      log('sy','桥回执：耳机 RFCOMM 已就绪');
+    }else{
+      set('brPair','已找到','ok');
+      set('brChan',first.message||first.state||'连接中','warn');
+      log('sy','桥回执：'+(first.message||first.state||'连接中'));
+    }
+  }catch(e){
+    set('brSvc','离线','bad');
+    set('brPair','--'); set('brChan','--');
+    log('er','本地桥检测失败：'+(e.message||e));
+    log('sy','确认桥已在后台运行（bridge\\start.cmd），并允许浏览器访问本地网络');
+  }finally{
+    try{ if(ws) ws.close(); }catch(_){}
+    bridgeProbing=false;
+    $('btnBridgeProbe').disabled=false;
+  }
+}
+
+/* 把桥作为当前通道（与 RFCOMM 同帧格式：FF 04 00 len） */
+async function useBridge(){
+  if(mode==='bridge' && bridgeWs && bridgeWs.readyState===WebSocket.OPEN){
+    log('sy','本地桥通道已在使用');
+    return;
+  }
+  await closeCurrent();
+  const url=bridgeWsUrl();
+  set('brUrl',url);
+  set('brSvc','连接中…','warn');
+  set('brPair','--'); set('brChan','--');
+  $('btnBridgeUse').disabled=true;
+  log('sy','用本地桥连接耳机 → '+url);
+  const ws=new WebSocket(url);
+  ws.binaryType='arraybuffer';
+  try{
+    await new Promise((res,rej)=>{
+      const timer=setTimeout(()=>rej(new Error('2.5 秒内没有 WebSocket 响应')),2500);
+      ws.onopen=()=>{ clearTimeout(timer); res(); };
+      ws.onerror=()=>{ clearTimeout(timer); rej(new Error('无法连接 '+url)); };
+    });
+    set('brSvc','在线','ok');
+    const ready=await new Promise(res=>{
+      const timer=setTimeout(()=>res({type:'timeout'}),30000);
+      ws.addEventListener('message',function onMsg(ev){
+        if(typeof ev.data!=='string') return;
+        let m=null;
+        try{ m=JSON.parse(ev.data); }catch(_){ return; }
+        if(!m) return;
+        if((m.type==='status'&&m.state==='ready')||m.type==='error'){
+          clearTimeout(timer); ws.removeEventListener('message',onMsg); res(m);
+        }else if(m.type==='status'){
+          set('brChan',m.message||m.state,'warn');
+          log('sy','本地桥：'+(m.message||m.state));
+        }
+      });
+    });
+    if(ready.type==='error') throw new Error(ready.message||'桥回执错误');
+    if(ready.type==='timeout') throw new Error('30 秒内没连上耳机 RFCOMM（可能被手机 App 占用或未开机）');
+    bridgeWs=ws;
+    mode='bridge';
+    set('devMode','本地桥 (WebSocket→RFCOMM)','ok');
+    set('devName','127.0.0.1:8765','');
+    set('devGatt','已连接','ok');
+    set('devSvc','RFCOMM 00000837（桥）','ok');
+    set('devW','WebSocket 二进制帧 ✓','ok');
+    set('devN','WebSocket 下行 ✓','ok');
+    set('brPair','已找到','ok');
+    set('brChan','RFCOMM 已就绪','ok');
+    $('btnHandshake').disabled=false; $('btnBatt').disabled=false; $('btnCodec').disabled=false; $('btnTime').disabled=false;
+    ws.onmessage=ev=>{
+      if(typeof ev.data==='string'){
+        try{
+          const m=JSON.parse(ev.data);
+          if(m&&m.type==='error') log('er','本地桥：'+m.message);
+          else if(m&&m.type==='status') log('sy','本地桥：'+(m.message||m.state));
+        }catch(_){}
+        return;
+      }
+      log('rx',hex(new Uint8Array(ev.data)));
+    };
+    ws.onclose=()=>{
+      if(mode==='bridge'){
+        mode=null; bridgeWs=null;
+        set('devGatt','已断开','bad');
+        set('brChan','通道已断开','bad');
+        log('er','本地桥通道断开');
+      }
+    };
+    log('sy','本地桥通道已接管，可直接点「发送 0x0300 握手」');
+  }catch(e){
+    set('brSvc','在线但通道失败','warn');
+    set('brChan',e.message||'失败','bad');
+    log('er','用桥连接失败：'+(e.message||e));
+    try{ ws.close(); }catch(_){}
+  }finally{
+    $('btnBridgeUse').disabled=false;
+  }
 }
 
 async function pickSerial(all){
@@ -339,6 +540,13 @@ async function sendGaia(ver, vendor, cmd, payload){
     catch(e){ log('er','串口写失败：'+(e.message||e)); }
     return;
   }
+  if(mode==='bridge'){
+    if(!bridgeWs || bridgeWs.readyState!==WebSocket.OPEN) return log('er','本地桥未连接');
+    const bytes=wrapGaia(ver,vendor,cmd,p);
+    try{ bridgeWs.send(bytes); log('tx', hex(bytes)); }
+    catch(e){ log('er','桥发送失败：'+(e.message||e)); }
+    return;
+  }
   if(!chW) return log('er','还没连上');
   const bytes=new Uint8Array(4+p.length);
   bytes[0]=(vendor>>8)&0xFF; bytes[1]=vendor&0xFF; bytes[2]=(cmd>>8)&0xFF; bytes[3]=cmd&0xFF;
@@ -354,6 +562,8 @@ async function sendGaia(ver, vendor, cmd, payload){
 
 $('btnSerial').addEventListener('click',()=>pickSerial(false));
 $('btnSerialAll').addEventListener('click',()=>pickSerial(true));
+$('btnBridgeProbe').addEventListener('click',probeBridge);
+$('btnBridgeUse').addEventListener('click',useBridge);
 $('btnScan').addEventListener('click',()=>pickBle(false));
 $('btnScanAll').addEventListener('click',()=>pickBle(true));
 $('btnHandshake').addEventListener('click',()=>sendGaia(4,0x000A,0x0300,[]));
@@ -369,6 +579,7 @@ peekBtn.addEventListener('click',()=>{
   const on=document.body.classList.toggle('peek');
   peekBtn.textContent=on?'🎛 返回自检':'✨ 壁纸透视';
 });
+set('brUrl', bridgeWsUrl());
 log('sy','自检页就绪（桌面端请点「经典蓝牙 RFCOMM（00000837）」）');
 })();
 </script>
