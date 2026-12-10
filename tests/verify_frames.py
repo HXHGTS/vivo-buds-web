@@ -15,6 +15,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INDEX = ROOT / "index.html"
+DIAGNOSE = ROOT / "diagnose.html"
 README = ROOT / "README.md"
 
 VIVO = 0x001B
@@ -26,6 +27,7 @@ CMD = {
     "NOISE_Q": 0x0230, "NOISE_W": 0x0130,
     "CYCLE_Q": 0x0231, "CYCLE_W": 0x0131,
     "EQ_Q": 0x0218, "EQ_W": 0x0118,
+    "CODEC_Q": 0x0257, "CODEC_W": 0x0157,
     "SPATIAL_Q": 0x0239, "SPATIAL_W": 0x0139,
     "FIND": 0x0120,
     "WEAR_SW_Q": 0x0203, "WEAR_SW_W": 0x0103,
@@ -52,6 +54,40 @@ def frame(vendor, cmd, payload=b""):
     """GATT 裸帧：vendor(2 BE) + cmd(2 BE) + payload"""
     return bytes([(vendor >> 8) & 0xFF, vendor & 0xFF,
                   (cmd >> 8) & 0xFF, cmd & 0xFF]) + bytes(payload)
+
+
+def gaia_frame(ver, vendor, cmd, payload=b""):
+    """RFCOMM Compact GAIA 帧：FF ver flags(00) len vendor(2 BE) cmd(2 BE) payload"""
+    p = bytes(payload)
+    return bytes([0xFF, ver & 0xFF, 0x00, len(p)]) + frame(vendor, cmd, p)
+
+
+def parse_gaia_stream(buf):
+    """Compact GAIA 流式拆包（对齐 index.html feedGaiaStream）"""
+    out, i = [], 0
+    while i < len(buf):
+        idx = buf.find(b"\xff", i)
+        if idx < 0 or idx + 4 > len(buf):
+            break
+        ver, flags = buf[idx + 1], buf[idx + 2]
+        if ver < 1 or ver > 4 or (flags & ~0x03) != 0:
+            i = idx + 1
+            continue
+        ext = bool(flags & 0x02)
+        hdr = 5 if ext else 4
+        if idx + hdr + 4 > len(buf):
+            break
+        plen = ((buf[idx + 3] << 8) | buf[idx + 4]) if ext else buf[idx + 3]
+        csum = 1 if (flags & 0x01) else 0
+        total = hdr + 4 + plen + csum
+        if idx + total > len(buf):
+            break
+        raw = buf[idx:idx + total]
+        vendor = (raw[hdr] << 8) | raw[hdr + 1]
+        cmd = (raw[hdr + 2] << 8) | raw[hdr + 3]
+        out.append((ver, vendor, cmd, raw[hdr + 4:hdr + 4 + plen]))
+        i = idx + total
+    return out
 
 
 def parse(b):
@@ -134,7 +170,12 @@ vectors = [
     ("长按循环查询", frame(VIVO, CMD["CYCLE_Q"], b"\x05"), "00 1B 02 31 05"),
     ("长按循环设为全三档", frame(VIVO, CMD["CYCLE_W"], bytes([5, 0x0B, 0x0B])), "00 1B 01 31 05 0B 0B"),
     ("大师 Hi-Fi EQ", frame(VIVO, CMD["EQ_W"], b"\x0b"), "00 1B 01 18 0B"),
+    ("编解码查询", frame(VIVO, CMD["CODEC_Q"]), "00 1B 02 57"),
+    ("编解码设置探测", frame(VIVO, CMD["CODEC_W"], b"\x02"), "00 1B 01 57 02"),
     ("空间音频查询", frame(VIVO, CMD["SPATIAL_Q"]), "00 1B 02 39"),
+    ("RFCOMM GAIA v4 握手", gaia_frame(4, GAIA, CMD["HANDSHAKE"]), "FF 04 00 00 00 0A 03 00"),
+    ("RFCOMM GAIA v4 电量", gaia_frame(4, VIVO, CMD["BATTERY"]), "FF 04 00 00 00 1B 02 07"),
+    ("RFCOMM GAIA v4 降噪", gaia_frame(4, VIVO, CMD["NOISE_W"], bytes([0, 3, 1])), "FF 04 00 03 00 1B 01 30 00 03 01"),
     ("查找耳机响铃", frame(VIVO, CMD["FIND"], b"\x01"), "00 1B 01 20 01"),
     ("佩戴状态查询", frame(VIVO, CMD["WEAR_Q"]), "00 1B 02 0D"),
     ("佩戴检测开关查询", frame(VIVO, CMD["WEAR_SW_Q"]), "00 1B 02 03"),
@@ -189,19 +230,27 @@ ts = frame(VIVO, CMD["TIME_RSP"], bytes([20, 26, 8, 6, 11, 12, 29]))
 v, c, p = parse(ts)
 check("时间帧往返", v == VIVO and c == 0x0509 and p[0] * 100 + p[1] == 2026 and p[6] == 29, p.hex(" "))
 
+# RFCOMM 粘包与前导噪声过滤校验
+stream = b"\x00\x11" + gaia_frame(4, GAIA, 0x8300, b"\x00\x03\x03\x01") + gaia_frame(4, VIVO, 0x8207, bytes.fromhex("00555EFF00"))
+parsed_stream = parse_gaia_stream(stream)
+check("RFCOMM 流式粘包拆包 2 帧", len(parsed_stream) == 2 and parsed_stream[0][2] == 0x8300 and parsed_stream[1][2] == 0x8207, str(parsed_stream))
+
 # ---------- 4. 页面静态校验 ----------
 html = INDEX.read_text(encoding="utf-8")
+diag_html = DIAGNOSE.read_text(encoding="utf-8")
 
 uuids = set(re.findall(r"['\"]([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})['\"]", html))
-check("页面里存在 UUID 常量", len(uuids) >= 3, str(uuids))
-for u in uuids:
+diag_uuids = set(re.findall(r"['\"]([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})['\"]", diag_html))
+check("页面里存在 UUID 常量", len(uuids) >= 4, str(uuids))
+for u in uuids | diag_uuids:
     check(f"UUID 全小写 {u}", u == u.lower(), "Chromium 会抛 Invalid UUID")
 
-for key in ("SVC", "CH_W", "CH_N"):
+for key in ("SVC", "CH_W", "CH_N", "RFCOMM_SVC"):
     check(f"常量 {key} 存在", f"const {key}" in html)
 check("服务 UUID 正确", "00001100-d102-11e1-9b23-00025b00a5a5" in html)
 check("写特征 UUID 正确", "00001101-d102-11e1-9b23-00025b00a5a5" in html)
 check("通知特征 UUID 正确", "00001102-d102-11e1-9b23-00025b00a5a5" in html)
+check("RFCOMM UUID 正确", "00000837-d102-11e1-9b23-00025b00a5a5" in html and "00000837-d102-11e1-9b23-00025b00a5a5" in diag_html)
 
 page_cmds = dict(re.findall(r"([A-Z_]+):\s*0x([0-9A-Fa-f]{4})", html))
 for key, value in CMD.items():
@@ -215,10 +264,12 @@ check("佩戴检测开关在佩戴卡片内（非音效卡）",
       html.index("佩戴状态与检测") < html.index("id=\"swWear\"") < html.index("多设备连接"))
 check("包含安全上下文预检", "isSecureContext" in html)
 check("包含 writeWithoutResponse 分支", "writeValueWithoutResponse" in html)
+check("包含 Web Serial RFCOMM 支持", "allowedBluetoothServiceClassIds" in html and "feedGaiaStream" in html)
+check("包含 LHDC/LDAC/AAC/SBC 切换面板", all(x in html for x in ('data-codec="lhdc"', 'data-codec="ldac"', 'data-codec="aac"', 'data-codec="sbc"')))
 
 # ---------- 5. README 一致性 ----------
 readme = README.read_text(encoding="utf-8")
-for token in ["00001100-d102-11e1-9b23-00025b00a5a5", "0x0B", "0x0130", "0x0131", "0x020D", "0x014A"]:
+for token in ["00001100-d102-11e1-9b23-00025b00a5a5", "00000837-d102-11e1-9b23-00025b00a5a5", "0x0B", "0x0130", "0x0131", "0x020D", "0x014A", "0x0157"]:
     check(f"README 含 {token}", token in readme)
 
 if failures:

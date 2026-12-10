@@ -160,7 +160,8 @@
   <div class="card">
     <h2>环境</h2>
     <div class="kv"><span class="k">安全上下文</span><span class="v" id="envSecure">检测中…</span></div>
-    <div class="kv"><span class="k">navigator.bluetooth</span><span class="v" id="envBt">检测中…</span></div>
+    <div class="kv"><span class="k">navigator.serial (RFCOMM)</span><span class="v" id="envSerial">检测中…</span></div>
+    <div class="kv"><span class="k">navigator.bluetooth (BLE)</span><span class="v" id="envBt">检测中…</span></div>
     <div class="kv"><span class="k">页面地址</span><span class="v" id="envUrl">--</span></div>
     <div class="kv"><span class="k">浏览器</span><span class="v" id="envUa">--</span></div>
     <div class="kv"><span class="k">平台判断</span><span class="v" id="envPlatform">--</span></div>
@@ -168,25 +169,30 @@
   </div>
 
   <div class="card">
-    <h2>第 1 步 · 枚举设备</h2>
-    <button class="btn" id="btnScan">选择耳机并连接</button>
-    <button class="btn ghost" id="btnScanAll">显示全部设备</button>
+    <h2>第 1 步 · 枚举设备（桌面端首选经典蓝牙 RFCOMM）</h2>
+    <button class="btn" id="btnSerial">经典蓝牙 RFCOMM（00000837）</button>
+    <button class="btn ghost" id="btnSerialAll">全部串口/蓝牙端口</button>
+    <button class="btn ghost" id="btnScan">BLE 扫描（vivo/1100）</button>
+    <button class="btn ghost" id="btnScanAll">BLE 全部设备</button>
     <div class="note">
-      选择框里出现耳机 = 链路可见；出现但连不上 = 被手机的「vivo耳机」App 占着，先去后台划掉它。<br>
-      空的 = 耳机没在广播，或浏览器/系统不给蓝牙权限。
+      <b>Windows 电脑端注意</b>：耳机配对并连上 Windows 后通常停止发送 BLE 广播，所以「BLE 扫描」会空空如也、开关蓝牙也没用。请改点<b>「经典蓝牙 RFCOMM（00000837）」</b>，它会直接从系统已配对设备里列出 <code>vivo TWS 5 Hi-Fi</code>。<br>
+      出现但打开/握手失败 = 手机上的「vivo耳机」App 正占着通道，先在后台划掉它。
     </div>
-    <div class="kv" style="margin-top:10px"><span class="k">设备名</span><span class="v" id="devName">--</span></div>
-    <div class="kv"><span class="k">GATT 连接</span><span class="v" id="devGatt">--</span></div>
-    <div class="kv"><span class="k">控制服务 00001100</span><span class="v" id="devSvc">--</span></div>
-    <div class="kv"><span class="k">写特征 00001101</span><span class="v" id="devW">--</span></div>
-    <div class="kv"><span class="k">通知特征 00001102</span><span class="v" id="devN">--</span></div>
+    <div class="kv" style="margin-top:10px"><span class="k">当前通道</span><span class="v" id="devMode">--</span></div>
+    <div class="kv"><span class="k">设备 / 端口</span><span class="v" id="devName">--</span></div>
+    <div class="kv"><span class="k">连接状态</span><span class="v" id="devGatt">--</span></div>
+    <div class="kv"><span class="k">控制服务</span><span class="v" id="devSvc">--</span></div>
+    <div class="kv"><span class="k">写通道</span><span class="v" id="devW">--</span></div>
+    <div class="kv"><span class="k">通知 / 读取</span><span class="v" id="devN">--</span></div>
   </div>
 
   <div class="card">
-    <h2>第 2 步 · 握手</h2>
+    <h2>第 2 步 · 握手 &amp; 探测</h2>
     <button class="btn" id="btnHandshake" disabled>发送 0x0300 握手</button>
+    <button class="btn ghost" id="btnBatt" disabled>查电量 0x0207</button>
+    <button class="btn ghost" id="btnCodec" disabled>查编解码 0x0257</button>
     <button class="btn ghost" id="btnTime" disabled>模拟时间应答</button>
-    <div class="note">握手用 GAIA 标准 vendor 0x000A：content = <code>00 0A 03 00</code>，期待 0x8300。没回包说明通道不通，不是命令错。</div>
+    <div class="note">RFCOMM 通道自动封装 GAIA 帧头 <code>FF 04 00 len</code>；BLE GATT 通道发裸 content <code>00 0A 03 00</code>，期待 <code>0x8300</code>。</div>
   </div>
 
   <div class="card">
@@ -199,10 +205,11 @@
 (() => {
 'use strict';
 const SVC='00001100-d102-11e1-9b23-00025b00a5a5', CH_W='00001101-d102-11e1-9b23-00025b00a5a5', CH_N='00001102-d102-11e1-9b23-00025b00a5a5';
+const RFCOMM_SVC='00000837-d102-11e1-9b23-00025b00a5a5';
 const $=id=>document.getElementById(id);
 const hex=u8=>Array.from(u8).map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join(' ');
 const logEl=$('log');
-let chW=null, chN=null, dev=null;
+let chW=null, chN=null, dev=null, port=null, writer=null, reader=null, mode=null;
 
 function log(kind,msg){
   const d=document.createElement('div');
@@ -214,32 +221,84 @@ function set(id,text,cls){ const n=$(id); n.textContent=text; n.className='v'+(c
 
 const secure=window.isSecureContext;
 set('envSecure', secure?'是（HTTPS / localhost）':'否（file:// 不行）', secure?'ok':'bad');
-set('envBt', navigator.bluetooth?'存在':'不存在', navigator.bluetooth?'ok':'bad');
+set('envSerial', navigator.serial?'存在（桌面 ≥117 支持 RFCOMM）':'不存在', navigator.serial?'ok':'warn');
+set('envBt', navigator.bluetooth?'存在':'不存在', navigator.bluetooth?'ok':'warn');
 set('envUrl', location.href);
 const ua=navigator.userAgent;
 set('envUa', ua.length>120?ua.slice(0,120)+'…':ua);
 const isAndroid=/Android/i.test(ua), isIOS=/iPhone|iPad|iPod/i.test(ua);
 let platform='桌面 · 可用', cls='ok';
 if(isIOS){platform='iOS / iPadOS · 所有浏览器都是 WebKit，不支持';cls='bad';}
-else if(isAndroid){platform='Android · Chrome 可用（需「附近设备」权限）';cls='warn';}
+else if(isAndroid){platform='Android · Chrome 仅支持 BLE（需「附近设备」权限）';cls='warn';}
 set('envPlatform', platform, cls);
 $('envTip').innerHTML = isIOS
-  ? 'iOS 没有 Web Bluetooth。控制台要在桌面 Chrome/Edge 或 Android Chrome 上打开。'
-  : (navigator.bluetooth ? '环境看起来正常。先点「选择耳机并连接」，再握手。' : '换 Chrome / Edge 再来。Firefox 需手动开 flag，Safari 不支持。');
+  ? 'iOS 没有 Web Bluetooth / Web Serial。请改用桌面 Chrome/Edge 或 Android Chrome。'
+  : (navigator.serial ? '桌面环境正常。先点「经典蓝牙 RFCOMM（00000837）」直连已配对耳机。' : (navigator.bluetooth ? '当前仅 BLE 可用，点「BLE 扫描」。' : '换 Chrome / Edge（≥117）再来。'));
 
-async function pick(all){
+async function closeCurrent(){
+  mode=null; chW=chN=null;
+  try{ if(reader) await reader.cancel(); }catch(_){}
+  try{ if(writer) writer.releaseLock(); }catch(_){}
+  try{ if(port) await port.close(); }catch(_){}
+  try{ if(dev&&dev.gatt&&dev.gatt.connected) dev.gatt.disconnect(); }catch(_){}
+  reader=writer=port=dev=null;
+}
+
+async function pickSerial(all){
+  if(!navigator.serial) return log('er','当前浏览器不支持 Web Serial（需要桌面 Chrome / Edge ≥117）');
+  await closeCurrent();
   try{
-    log('sy','打开设备选择框…');
+    log('sy','打开经典蓝牙 RFCOMM 端口选择框…');
+    const opts = all
+      ? {allowedBluetoothServiceClassIds:[RFCOMM_SVC]}
+      : {allowedBluetoothServiceClassIds:[RFCOMM_SVC], filters:[{bluetoothServiceClassId:RFCOMM_SVC}]};
+    port = await navigator.serial.requestPort(opts);
+    const info = port.getInfo ? port.getInfo() : {};
+    set('devMode','经典蓝牙 RFCOMM (Web Serial)','ok');
+    set('devName', info.bluetoothServiceClassId ? 'RFCOMM '+info.bluetoothServiceClassId : '已选蓝牙串口','');
+    await port.open({baudRate:115200});
+    mode='rfcomm';
+    set('devGatt','已连接','ok');
+    set('devSvc', info.bluetoothServiceClassId || RFCOMM_SVC, 'ok');
+    writer = port.writable.getWriter();
+    set('devW','writable stream ✓','ok');
+    set('devN','readable stream ✓','ok');
+    $('btnHandshake').disabled=false; $('btnBatt').disabled=false; $('btnCodec').disabled=false; $('btnTime').disabled=false;
+    log('sy','RFCOMM 端口已打开');
+    (async()=>{
+      while(port&&port.readable&&mode==='rfcomm'){
+        reader=port.readable.getReader();
+        try{
+          while(true){
+            const {value,done}=await reader.read();
+            if(done) break;
+            if(value&&value.length) log('rx', hex(value));
+          }
+        }catch(e){ log('er','读取结束：'+(e.message||e)); break; }
+        finally{ try{reader.releaseLock();}catch(_){} }
+      }
+    })();
+  }catch(e){
+    log('er','RFCOMM 失败：'+(e.message||e));
+  }
+}
+
+async function pickBle(all){
+  if(!navigator.bluetooth) return log('er','当前浏览器不支持 Web Bluetooth');
+  await closeCurrent();
+  try{
+    log('sy','打开 BLE 设备选择框…');
     const opts = all ? {acceptAllDevices:true, optionalServices:[SVC]}
-      : {filters:[{namePrefix:'vivo'},{namePrefix:'iQOO'},{namePrefix:'iQOO TWS'}], optionalServices:[SVC]};
+      : {filters:[{namePrefix:'vivo'},{namePrefix:'iQOO'},{namePrefix:'iQOO TWS'},{services:[SVC]}], optionalServices:[SVC]};
     dev = await navigator.bluetooth.requestDevice(opts);
+    set('devMode','BLE GATT (Web Bluetooth)','ok');
     set('devName', dev.name || '(无名称)', '');
     log('sy','选中：'+(dev.name||'(无名称)')+' id='+dev.id);
     const server = await dev.gatt.connect();
     set('devGatt','已连接','ok');
     log('sy','GATT connected');
     const svc = await server.getPrimaryService(SVC);
-    set('devSvc','找到','ok');
+    set('devSvc','找到 00001100','ok');
     chW = await svc.getCharacteristic(CH_W);
     chN = await svc.getCharacteristic(CH_N);
     const pw = chW.properties || {};
@@ -251,16 +310,39 @@ async function pick(all){
       const b=new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength);
       log('rx', hex(b));
     });
-    $('btnHandshake').disabled=false; $('btnTime').disabled=false;
+    mode='gatt';
+    $('btnHandshake').disabled=false; $('btnBatt').disabled=false; $('btnCodec').disabled=false; $('btnTime').disabled=false;
     dev.addEventListener('gattserverdisconnected',()=>{ set('devGatt','已断开','bad'); log('er','连接断开'); });
   }catch(e){
-    log('er','失败：'+(e.message||e));
+    log('er','BLE 失败：'+(e.message||e));
+    if(/NotFoundError/i.test(e.message||'')) log('sy','提示：Windows 上已配对耳机常不发 BLE 广播，请改用「经典蓝牙 RFCOMM（00000837）」。');
     if(/NetworkError|GATT/i.test(e.message||'')) log('sy','提示：耳机很可能被手机 App 占用，先在后台划掉「vivo耳机」。');
   }
 }
 
-async function send(bytes){
+function wrapGaia(ver, vendor, cmd, payload){
+  const p=payload||[];
+  const b=new Uint8Array(8+p.length);
+  b[0]=0xFF; b[1]=ver; b[2]=0x00; b[3]=p.length;
+  b[4]=(vendor>>8)&0xFF; b[5]=vendor&0xFF;
+  b[6]=(cmd>>8)&0xFF; b[7]=cmd&0xFF;
+  b.set(p,8);
+  return b;
+}
+
+async function sendGaia(ver, vendor, cmd, payload){
+  const p=payload||[];
+  if(mode==='rfcomm'){
+    if(!writer) return log('er','串口未连接');
+    const bytes=wrapGaia(ver,vendor,cmd,p);
+    try{ await writer.write(bytes); log('tx', hex(bytes)); }
+    catch(e){ log('er','串口写失败：'+(e.message||e)); }
+    return;
+  }
   if(!chW) return log('er','还没连上');
+  const bytes=new Uint8Array(4+p.length);
+  bytes[0]=(vendor>>8)&0xFF; bytes[1]=vendor&0xFF; bytes[2]=(cmd>>8)&0xFF; bytes[3]=cmd&0xFF;
+  bytes.set(p,4);
   try{
     const pw=chW.properties||{};
     if(pw.writeWithoutResponse && chW.writeValueWithoutResponse) await chW.writeValueWithoutResponse(bytes);
@@ -270,12 +352,16 @@ async function send(bytes){
   }catch(e){ log('er','写失败：'+(e.message||e)); }
 }
 
-$('btnScan').addEventListener('click',()=>pick(false));
-$('btnScanAll').addEventListener('click',()=>pick(true));
-$('btnHandshake').addEventListener('click',()=>send(new Uint8Array([0x00,0x0A,0x03,0x00])));
+$('btnSerial').addEventListener('click',()=>pickSerial(false));
+$('btnSerialAll').addEventListener('click',()=>pickSerial(true));
+$('btnScan').addEventListener('click',()=>pickBle(false));
+$('btnScanAll').addEventListener('click',()=>pickBle(true));
+$('btnHandshake').addEventListener('click',()=>sendGaia(4,0x000A,0x0300,[]));
+$('btnBatt').addEventListener('click',()=>sendGaia(4,0x001B,0x0207,[]));
+$('btnCodec').addEventListener('click',()=>sendGaia(4,0x001B,0x0257,[]));
 $('btnTime').addEventListener('click',()=>{
   const d=new Date(), y=d.getFullYear();
-  send(new Uint8Array([0x00,0x1B,0x05,0x09,Math.floor(y/100),y%100,d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()]));
+  sendGaia(4,0x001B,0x0509,[Math.floor(y/100),y%100,d.getMonth()+1,d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds()]);
 });
 
 const peekBtn=$('btnPeek');
@@ -283,7 +369,7 @@ peekBtn.addEventListener('click',()=>{
   const on=document.body.classList.toggle('peek');
   peekBtn.textContent=on?'🎛 返回自检':'✨ 壁纸透视';
 });
-log('sy','自检页就绪');
+log('sy','自检页就绪（桌面端请点「经典蓝牙 RFCOMM（00000837）」）');
 })();
 </script>
 </body>

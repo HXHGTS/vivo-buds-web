@@ -276,6 +276,14 @@
     padding:9px 12px;border-radius:10px;font:12.5px ui-monospace,Consolas,monospace;outline:none;min-width:0;
   }
   .cmdbar input:focus{border-color:var(--acc)}
+  .codec-map{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+  .codec-map label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--dim)}
+  .codec-map input{
+    background:rgba(8,9,18,0.78);border:1px solid rgba(179,156,255,0.22);color:var(--txt);
+    padding:5px 8px;border-radius:8px;font:12px ui-monospace,Consolas,monospace;outline:none;width:100%;
+  }
+  .codec-map input:focus{border-color:var(--acc)}
+  @media(max-width:560px){.codec-map{grid-template-columns:repeat(2,1fr)}}
   .foot{margin-top:18px;text-align:center;font-size:12px;color:var(--dim);line-height:1.9}
   .foot a{color:#cfc7f4;text-decoration:none;border-bottom:1px dotted rgba(179,156,255,0.35)}
 
@@ -337,7 +345,8 @@
     <h1><span class="dot" id="dot"></span>vivo TWS 5 HiFi 控制台</h1>
     <span class="tag" id="statusText">未连接</span>
     <div class="head-actions">
-      <button class="primary" id="btnConnect">连接耳机</button>
+      <button class="primary" id="btnConnect">连接耳机（经典蓝牙）</button>
+      <button id="btnConnectBle">BLE 连接</button>
       <button class="danger" id="btnDisconnect" disabled>断开</button>
     </div>
   </header>
@@ -430,6 +439,32 @@
         <div class="lbl"><b>空间音频<span class="exp-pill">APK推断·待实测</span></b><span>0x0139 / 0x0239，按能力矩阵声明预置</span></div>
         <button class="sw" id="swSpatial" disabled></button>
       </div>
+
+      <div class="sub-label" style="margin-top:14px">
+        音频编解码<span class="exp-pill">0x0157/0x0257 · 实验性</span>
+        <button class="sm" id="btnCodecQuery" disabled style="margin-left:auto;padding:2px 9px;font-size:11px">查询 0x0257</button>
+      </div>
+      <div class="seg tight" id="codecSeg">
+        <button data-codec="lhdc">LHDC</button>
+        <button data-codec="ldac">LDAC</button>
+        <button data-codec="aac">AAC</button>
+        <button data-codec="sbc">SBC</button>
+      </div>
+      <div class="adv" id="codecRaw">当前回读：--</div>
+      <details style="margin-top:8px">
+        <summary>编解码切换说明 &amp; 探测字节映射</summary>
+        <div class="adv" style="margin-top:6px">
+          1. <b>系统协商限制</b>：蓝牙音频编解码由发射端（手机 / 电脑蓝牙音频栈）与耳机 A2DP 协商决定；<b>Windows 11 原生仅支持 SBC / AAC</b>，不支持 LDAC / LHDC（需 BlueCaster 或 Alternative A2DP Driver 等第三方驱动）。<br>
+          2. <b>vivo 私有命令</b>：APK 反编译登记高清编解码控制为 <code>0x0157</code>（设置）/ <code>0x0257</code>（查询），但社区尚无真机抓包确认各编码对应的 payload 字节；点击会发送并记录原始回包。<br>
+          3. 探测字节映射（十六进制，可按实机抓包修改）：
+          <div class="codec-map">
+            <label>LHDC <input id="mapLhdc" value="03" maxlength="16" spellcheck="false"></label>
+            <label>LDAC <input id="mapLdac" value="02" maxlength="16" spellcheck="false"></label>
+            <label>AAC <input id="mapAac" value="01" maxlength="16" spellcheck="false"></label>
+            <label>SBC <input id="mapSbc" value="00" maxlength="16" spellcheck="false"></label>
+          </div>
+        </div>
+      </details>
     </section>
 
     <!-- 佩戴状态与检测菜单（0x020D 实时佩戴 + 0x0103 佩戴检测开关） -->
@@ -474,13 +509,14 @@
     <!-- 连接信息 -->
     <section class="card c-tools">
       <h2>连接信息</h2>
-      <div class="kv"><span class="k">GATT 服务</span><span class="v">00001100…a5a5</span></div>
-      <div class="kv"><span class="k">写特征</span><span class="v" id="infoWrite">00001101（withoutRsp）</span></div>
-      <div class="kv"><span class="k">通知特征</span><span class="v">00001102</span></div>
-      <div class="kv"><span class="k">协议</span><span class="v">vivo GAIA · vendor 0x001B</span></div>
+      <div class="kv"><span class="k">当前通道</span><span class="v" id="infoTransport">未连接（桌面首选 RFCOMM）</span></div>
+      <div class="kv"><span class="k">RFCOMM 服务</span><span class="v">00000837…a5a5（已配对直连）</span></div>
+      <div class="kv"><span class="k">BLE GATT 服务</span><span class="v">00001100…a5a5（写 1101 / 通知 1102）</span></div>
+      <div class="kv"><span class="k">写通道细节</span><span class="v" id="infoWrite">--</span></div>
+      <div class="kv"><span class="k">GAIA 版本</span><span class="v" id="infoGaiaVer">v4（TWS 4/5 家族）</span></div>
       <div class="kv"><span class="k">收 / 发帧数</span><span class="v" id="infoStats">0 / 0</span></div>
       <div class="adv">
-        音频走经典蓝牙，控制走 BLE，互不冲突；但手机上的「vivo耳机」App 占着 GATT 时网页会连不上，先后台划掉它。
+        <b>Windows 电脑端</b>：若 BLE 扫描框找不到已配对耳机（耳机连上后常停止 BLE 广播），请点顶部<b>「连接耳机（经典蓝牙）」</b>走 Web Serial RFCOMM 直连，无需广播；手机上「vivo耳机」App 占着通道时先划掉它。
       </div>
     </section>
 
@@ -507,10 +543,11 @@
 (() => {
   'use strict';
 
-  /* ========== 协议常量（vivo GAIA · GATT 裸帧） ========== */
+  /* ========== 协议常量（vivo GAIA · RFCOMM + GATT 双通道） ========== */
   const SVC  = '00001100-d102-11e1-9b23-00025b00a5a5';
   const CH_W = '00001101-d102-11e1-9b23-00025b00a5a5';
   const CH_N = '00001102-d102-11e1-9b23-00025b00a5a5';
+  const RFCOMM_SVC = '00000837-d102-11e1-9b23-00025b00a5a5';
   const VENDOR_VIVO = 0x001B;
   const VENDOR_GAIA = 0x000A;
 
@@ -520,6 +557,7 @@
     NOISE_Q:   0x0230, NOISE_W: 0x0130,
     CYCLE_Q:   0x0231, CYCLE_W: 0x0131,
     EQ_Q:      0x0218, EQ_W:    0x0118,
+    CODEC_Q:   0x0257, CODEC_W: 0x0157,
     SPATIAL_Q: 0x0239, SPATIAL_W: 0x0139,
     FIND:      0x0120,
     WEAR_SW_Q: 0x0203, WEAR_SW_W: 0x0103,
@@ -539,30 +577,35 @@
 
   /* ========== 状态 ========== */
   const S = {
+    transport:null, // 'rfcomm' | 'gatt' | null
     device:null, server:null, chW:null, chN:null,
+    port:null, serialReader:null, serialWriter:null, readLoopDone:null,
     connected:false,
+    gaiaVer:4,
+    gaiaBuf:new Uint8Array(0),
     battL:null, battR:null, battC:null,
     mode:null, anc:null, trans:null, cycleL:null, cycleR:null,
-    eq:null, spatial:null, game:null,
+    eq:null, codec:null, codecRawHex:null, spatial:null, game:null,
     wearFlags:null, wearSw:null,
     firmware:null, model:null,
     multi:[],
     pending:new Map(),
     tx:0, rx:0,
     findAll:false,
+    findAllSerial:false,
     timer:null
   };
 
   const $ = (id) => document.getElementById(id);
   const el = {
-    dot:$('dot'), statusText:$('statusText'), btnConnect:$('btnConnect'), btnDisconnect:$('btnDisconnect'),
+    dot:$('dot'), statusText:$('statusText'), btnConnect:$('btnConnect'), btnConnectBle:$('btnConnectBle'), btnDisconnect:$('btnDisconnect'),
     banner:$('banner'), log:$('log'), rawCmd:$('rawCmd'), btnRaw:$('btnRaw'), btnClearLog:$('btnClearLog'),
     btnFind:$('btnFind'), swWear:$('swWear'), swGame:$('swGame'), swSpatial:$('swSpatial'),
-    btnWearRefresh:$('btnWearRefresh'), btnMultiRefresh:$('btnMultiRefresh'),
-    noiseSeg:$('noiseSeg'), ancSeg:$('ancSeg'), transSeg:$('transSeg'), cycleSeg:$('cycleSeg'), eqSeg:$('eqSeg'),
-    noiseRaw:$('noiseRaw'), eqRaw:$('eqRaw'), wearRaw:$('wearRaw'), devList:$('devList'),
+    btnWearRefresh:$('btnWearRefresh'), btnMultiRefresh:$('btnMultiRefresh'), btnCodecQuery:$('btnCodecQuery'),
+    noiseSeg:$('noiseSeg'), ancSeg:$('ancSeg'), transSeg:$('transSeg'), cycleSeg:$('cycleSeg'), eqSeg:$('eqSeg'), codecSeg:$('codecSeg'),
+    noiseRaw:$('noiseRaw'), eqRaw:$('eqRaw'), codecRaw:$('codecRaw'), wearRaw:$('wearRaw'), devList:$('devList'),
     devFirmware:$('devFirmware'), devModel:$('devModel'), battWhen:$('battWhen'),
-    infoStats:$('infoStats'), infoWrite:$('infoWrite'),
+    infoTransport:$('infoTransport'), infoGaiaVer:$('infoGaiaVer'), infoStats:$('infoStats'), infoWrite:$('infoWrite'),
     wearL:$('wearL'), wearR:$('wearR'), wearLSub:$('wearLSub'), wearRSub:$('wearRSub')
   };
 
@@ -606,7 +649,7 @@
     return false;
   }
 
-  /* ========== 帧编解码（GATT 裸帧：vendor2 + cmd2 + payload） ========== */
+  /* ========== 帧编解码（GATT 裸帧 + RFCOMM Compact GAIA） ========== */
   function encodeFrame(vendor, cmd, payload){
     const p = payload || [];
     const b = new Uint8Array(4 + p.length);
@@ -616,26 +659,78 @@
     return b;
   }
 
-  function parseHexInput(text){
-    const clean = text.replace(/[^0-9a-fA-F]/g, '');
+  function gaiaVersionFor(vendor, cmd){
+    if (vendor === VENDOR_GAIA || cmd === CMD.HANDSHAKE || cmd === CMD.BATTERY) return 4;
+    return S.gaiaVer || 4;
+  }
+
+  function encodeGaiaFrame(version, vendor, cmd, payload){
+    const p = payload || [];
+    const ext = p.length > 254;
+    const hdr = ext ? 5 : 4;
+    const b = new Uint8Array(hdr + 4 + p.length);
+    b[0] = 0xFF;
+    b[1] = version & 0xff;
+    b[2] = ext ? 0x02 : 0x00;
+    if (ext) {
+      b[3] = (p.length >> 8) & 0xff;
+      b[4] = p.length & 0xff;
+    } else {
+      b[3] = p.length & 0xff;
+    }
+    b[hdr]     = (vendor >> 8) & 0xff;
+    b[hdr + 1] = vendor & 0xff;
+    b[hdr + 2] = (cmd >> 8) & 0xff;
+    b[hdr + 3] = cmd & 0xff;
+    b.set(p, hdr + 4);
+    return b;
+  }
+
+  function encodeWireFrame(vendor, cmd, payload){
+    if (S.transport === 'rfcomm') {
+      return encodeGaiaFrame(gaiaVersionFor(vendor, cmd), vendor, cmd, payload);
+    }
+    return encodeFrame(vendor, cmd, payload);
+  }
+
+  function parseHexBytes(text){
+    const clean = String(text || '').replace(/[^0-9a-fA-F]/g, '');
     if (!clean || clean.length % 2) throw new Error('十六进制不完整');
     const out = new Uint8Array(clean.length / 2);
     for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.substr(i*2, 2), 16);
+    return out;
+  }
+
+  function parseHexInput(text){
+    const out = parseHexBytes(text);
     if (out.length < 2) throw new Error('至少要有命令字');
-    if (out.length >= 4 && (out[0] === 0x00 && (out[1] === 0x1B || out[1] === 0x0A))) return out;
-    return encodeFrame(VENDOR_VIVO, (out[0] << 8) | out[1], out.slice(2));
+    if (out[0] === 0xFF && out.length >= 8) return out;
+    if (out.length >= 4 && (out[0] === 0x00 && (out[1] === 0x1B || out[1] === 0x0A))) {
+      if (S.transport === 'rfcomm') {
+        const vendor = (out[0] << 8) | out[1];
+        const cmd = (out[2] << 8) | out[3];
+        return encodeGaiaFrame(gaiaVersionFor(vendor, cmd), vendor, cmd, out.slice(4));
+      }
+      return out;
+    }
+    return encodeWireFrame(VENDOR_VIVO, (out[0] << 8) | out[1], out.slice(2));
   }
 
   /* ========== 传输 ========== */
   async function writeRaw(bytes){
-    if (!S.chW) throw new Error('未连接');
-    const props = S.chW.properties || {};
-    if (props.writeWithoutResponse && S.chW.writeValueWithoutResponse) {
-      await S.chW.writeValueWithoutResponse(bytes);
-    } else if (S.chW.writeValueWithResponse) {
-      await S.chW.writeValueWithResponse(bytes);
+    if (S.transport === 'rfcomm') {
+      if (!S.serialWriter) throw new Error('串口未连接');
+      await S.serialWriter.write(bytes);
     } else {
-      await S.chW.writeValue(bytes);
+      if (!S.chW) throw new Error('未连接');
+      const props = S.chW.properties || {};
+      if (props.writeWithoutResponse && S.chW.writeValueWithoutResponse) {
+        await S.chW.writeValueWithoutResponse(bytes);
+      } else if (S.chW.writeValueWithResponse) {
+        await S.chW.writeValueWithResponse(bytes);
+      } else {
+        await S.chW.writeValue(bytes);
+      }
     }
     S.tx++; updateStats();
     log('tx', hex(bytes));
@@ -663,7 +758,7 @@
     return serial(async () => {
       const p = waitFor(cmd, timeout);
       try {
-        await writeRaw(encodeFrame(vendor, cmd, payload));
+        await writeRaw(encodeWireFrame(vendor, cmd, payload));
       } catch (e) {
         p.catch(() => {});
         S.pending.delete(cmd & 0x7fff);
@@ -674,10 +769,24 @@
   }
 
   function fire(vendor, cmd, payload){
-    return serial(() => writeRaw(encodeFrame(vendor, cmd, payload)));
+    return serial(() => writeRaw(encodeWireFrame(vendor, cmd, payload)));
   }
 
   /* ========== 收帧分发 ========== */
+  function dispatchFrame(vendor, cmd, payload){
+    // 优先按命令号匹配；部分固件只推 report 不回 ack，做语义兜底
+    const ALIAS = { 0x8230:0x0130, 0x8231:0x0131, 0x8218:0x0118, 0x8257:0x0157, 0x8239:0x0139, 0x8203:0x0103, 0x8251:0x0151, 0x8249:0x0249 };
+    const base = cmd & 0x7fff;
+    const key = S.pending.has(base) ? base : (ALIAS[cmd] && S.pending.has(ALIAS[cmd]) ? ALIAS[cmd] : null);
+    if (key !== null) {
+      const pend = S.pending.get(key);
+      S.pending.delete(key);
+      clearTimeout(pend.timer);
+      pend.resolve({ vendor, cmd, payload });
+    }
+    if (vendor === VENDOR_VIVO) handleFrame(cmd, payload);
+  }
+
   function onNotify(event){
     const dv = event.target.value;
     const b = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
@@ -688,19 +797,57 @@
     if (b.length < 4) { log('er', '帧过短，已忽略'); return; }
     const vendor = (b[0] << 8) | b[1];
     const cmd = (b[2] << 8) | b[3];
-    const payload = b.slice(4);
+    dispatchFrame(vendor, cmd, b.slice(4));
+  }
 
-    // 优先按命令号匹配；部分固件只推 report 不回 ack，做语义兜底
-    const ALIAS = { 0x8230:0x0130, 0x8231:0x0131, 0x8218:0x0118, 0x8239:0x0139, 0x8203:0x0103, 0x8251:0x0151, 0x8249:0x0249 };
-    const base = cmd & 0x7fff;
-    const key = S.pending.has(base) ? base : (ALIAS[cmd] && S.pending.has(ALIAS[cmd]) ? ALIAS[cmd] : null);
-    if (key !== null) {
-      const pend = S.pending.get(key);
-      S.pending.delete(key);
-      clearTimeout(pend.timer);
-      pend.resolve({ vendor, cmd, payload });
+  function feedGaiaStream(chunk){
+    if (!chunk || !chunk.length) return;
+    const merged = new Uint8Array(S.gaiaBuf.length + chunk.length);
+    merged.set(S.gaiaBuf, 0);
+    merged.set(chunk, S.gaiaBuf.length);
+    S.gaiaBuf = merged;
+    if (S.gaiaBuf.length > 65536) S.gaiaBuf = S.gaiaBuf.slice(S.gaiaBuf.length - 8192);
+
+    while (S.gaiaBuf.length > 0) {
+      const idx = S.gaiaBuf.indexOf(0xFF);
+      if (idx < 0) { S.gaiaBuf = new Uint8Array(0); break; }
+      if (idx > 0) S.gaiaBuf = S.gaiaBuf.slice(idx);
+      if (S.gaiaBuf.length < 4) break;
+
+      const ver = S.gaiaBuf[1];
+      const flags = S.gaiaBuf[2];
+      if (ver < 1 || ver > 4 || (flags & ~0x03) !== 0) {
+        S.gaiaBuf = S.gaiaBuf.slice(1);
+        continue;
+      }
+      const ext = !!(flags & 0x02);
+      const hdr = ext ? 5 : 4;
+      if (S.gaiaBuf.length < hdr + 4) break;
+      const plen = ext ? ((S.gaiaBuf[3] << 8) | S.gaiaBuf[4]) : S.gaiaBuf[3];
+      const csum = (flags & 0x01) ? 1 : 0;
+      const total = hdr + 4 + plen + csum;
+      if (total > 4096) { S.gaiaBuf = S.gaiaBuf.slice(1); continue; }
+      if (S.gaiaBuf.length < total) break;
+
+      const raw = S.gaiaBuf.slice(0, total);
+      S.gaiaBuf = S.gaiaBuf.slice(total);
+
+      if (csum) {
+        let xr = 0;
+        for (let i = 0; i < raw.length - 1; i++) xr ^= raw[i];
+        if (xr !== raw[raw.length - 1]) {
+          log('er', 'GAIA 校验和错误，已丢弃：' + hex(raw));
+          continue;
+        }
+      }
+
+      const vendor = (raw[hdr] << 8) | raw[hdr + 1];
+      const cmd = (raw[hdr + 2] << 8) | raw[hdr + 3];
+      const payload = raw.slice(hdr + 4, hdr + 4 + plen);
+      S.rx++; updateStats();
+      log('rx', hex(raw));
+      dispatchFrame(vendor, cmd, payload);
     }
-    if (vendor === VENDOR_VIVO) handleFrame(cmd, payload);
   }
 
   function handleFrame(cmd, p){
@@ -719,6 +866,10 @@
       }
       case 0x8218: case 0x8118: {
         const eq = parseEq(p); if (eq !== null) renderEq(eq);
+        return;
+      }
+      case 0x8257: case 0x8157: {
+        const cd = parseCodec(p, cmd === 0x8157); if (cd) renderCodec(cd);
         return;
       }
       case 0x8239: case 0x8139: {
@@ -811,6 +962,36 @@
     // [00][eq]；若为 1 字节纯 ACK [00]，返回 null 交由回读确认，决不误判成 0x00 标准
     if (!p || p.length < 2 || p[0] !== 0) return null;
     return p[1];
+  }
+
+  function parseCodec(p, isAck){
+    if (!p || !p.length) return null;
+    if (p[0] !== 0) return { rawHex: hex(p), err: p[0], valHex: null };
+    if (p.length === 1) return { rawHex: hex(p), ackOnly: true, valHex: null, isAck: !!isAck };
+    return { rawHex: hex(p), valHex: hex(p.slice(1)), bytes: p.slice(1), isAck: !!isAck };
+  }
+
+  function codecMapInputs(){
+    return {
+      lhdc: $('mapLhdc'),
+      ldac: $('mapLdac'),
+      aac:  $('mapAac'),
+      sbc:  $('mapSbc')
+    };
+  }
+
+  function matchCodecKey(valHex){
+    if (!valHex) return null;
+    const norm = valHex.replace(/\s+/g, '').toUpperCase();
+    const inputs = codecMapInputs();
+    for (const [k, inp] of Object.entries(inputs)) {
+      if (!inp) continue;
+      try {
+        const b = parseHexBytes(inp.value);
+        if (hex(b).replace(/\s+/g, '') === norm) return k;
+      } catch (_) {}
+    }
+    return null;
   }
 
   function parseWearFlags(p){
@@ -924,6 +1105,26 @@
     });
     el.eqRaw.textContent = `当前回读：0x${hex2(code)} ${EQ_LABEL[code] || '(未知档位)'}`;
     syncKomi();
+  }
+
+  function renderCodec(cd){
+    if (!cd) return;
+    S.codecRawHex = cd.rawHex;
+    if (cd.err !== undefined) {
+      el.codecRaw.textContent = `当前回读：错误码 0x${hex2(cd.err)}（原始：${cd.rawHex}）`;
+      return;
+    }
+    if (cd.ackOnly) {
+      el.codecRaw.textContent = `当前回读：收到纯 ACK（${cd.rawHex}），等待 0x0257 回读`;
+      return;
+    }
+    const matched = matchCodecKey(cd.valHex);
+    S.codec = matched || cd.valHex;
+    el.codecSeg.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', matched !== null && b.dataset.codec === matched);
+    });
+    const label = matched ? matched.toUpperCase() : '未映射档位';
+    el.codecRaw.textContent = `当前回读：${cd.rawHex}（${label}）`;
   }
 
   function renderWear(flags){
@@ -1073,6 +1274,54 @@
     }
   }
 
+  async function queryCodec(silent){
+    if (!needConnect()) return;
+    try {
+      const r = await request(VENDOR_VIVO, CMD.CODEC_Q, [], 1500);
+      log('sy', `编解码查询回包：${hex(r.payload)}`);
+      const cd = parseCodec(r.payload, false);
+      if (cd) renderCodec(cd);
+      else el.codecRaw.textContent = `当前回读：${hex(r.payload) || '(空)'}`;
+    } catch (e) {
+      if (!silent) {
+        log('er', '编解码查询 0x0257 无回包：' + e.message);
+        el.codecRaw.textContent = '当前回读：无响应（固件可能未开放 0x0257 或需先连接手机）';
+      } else {
+        log('sy', '编解码查询 0x0257 无回包（实验性命令，已跳过）');
+      }
+    }
+  }
+
+  async function setCodec(key){
+    if (!needConnect()) return;
+    const inp = codecMapInputs()[key];
+    let payload;
+    try {
+      payload = Array.from(parseHexBytes(inp ? inp.value : ''));
+    } catch (e) {
+      banner(`${key.toUpperCase()} 探测字节格式不对：${e.message}`, 'err');
+      return;
+    }
+    try {
+      el.codecRaw.textContent = `正在下发 0x0157 [${hex(payload)}]…`;
+      const r = await request(VENDOR_VIVO, CMD.CODEC_W, payload, 1800);
+      log('sy', `编解码设置 0x0157 (${key.toUpperCase()}) ACK：${hex(r.payload)}`);
+      const cd = parseCodec(r.payload, true);
+      if (cd && !cd.ackOnly) renderCodec(cd);
+    } catch (e) {
+      log('er', `编解码设置 0x0157 (${key.toUpperCase()}) 无回包：${e.message}`);
+    }
+    await sleep(260);
+    const q = await request(VENDOR_VIVO, CMD.CODEC_Q, [], 1400).catch(() => null);
+    if (q) {
+      const cd = parseCodec(q.payload, false);
+      if (cd) renderCodec(cd);
+      else el.codecRaw.textContent = `当前回读：${hex(q.payload) || '(空)'}`;
+    } else {
+      el.codecRaw.textContent = `已发送 0x0157 [${hex(payload)}]（0x0257 无回读，请看日志/手机端；Windows 原生仅支持 SBC/AAC）`;
+    }
+  }
+
   async function toggleFind(){
     if (!needConnect()) return;
     const ringing = el.btnFind.dataset.on === '1';
@@ -1171,17 +1420,108 @@
   function macToBytes(mac){ return mac.split(':').map(x => parseInt(x, 16)); }
 
   /* ========== 连接 ========== */
-  async function connect(){
+  function setControlsEnabled(on){
+    el.btnDisconnect.disabled = !on;
+    el.btnRaw.disabled = !on;
+    el.btnFind.disabled = !on;
+    el.btnWearRefresh.disabled = !on;
+    el.swWear.disabled = !on;
+    el.swGame.disabled = !on;
+    el.swSpatial.disabled = !on;
+    el.btnMultiRefresh.disabled = !on;
+    el.btnCodecQuery.disabled = !on;
+  }
+
+  function onSerialDisconnect(){
+    if (S.transport === 'rfcomm') onDisconnected();
+  }
+
+  async function startSerialReadLoop(port){
+    while (port && port.readable && S.transport === 'rfcomm') {
+      const reader = port.readable.getReader();
+      S.serialReader = reader;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value && value.length) feedGaiaStream(value);
+        }
+      } catch (e) {
+        if (S.connected && S.transport === 'rfcomm') {
+          log('er', 'RFCOMM 读取中断：' + (e.message || e));
+        }
+        break;
+      } finally {
+        try { reader.releaseLock(); } catch(_) {}
+        if (S.serialReader === reader) S.serialReader = null;
+      }
+    }
+  }
+
+  async function connectRfcomm(){
+    if (!navigator.serial) {
+      banner('当前浏览器不支持 Web Serial（Bluetooth RFCOMM）。桌面端请用 Chrome / Edge 117+；手机端请点「BLE 连接」。', 'err');
+      return;
+    }
+    el.btnConnect.disabled = true;
+    el.btnConnectBle.disabled = true;
+    setStatus('选择已配对耳机…', 'busy');
+    try {
+      const opts = S.findAllSerial
+        ? { allowedBluetoothServiceClassIds: [RFCOMM_SVC] }
+        : { allowedBluetoothServiceClassIds: [RFCOMM_SVC], filters: [{ bluetoothServiceClassId: RFCOMM_SVC }] };
+      const port = await navigator.serial.requestPort(opts);
+      S.port = port;
+      port.addEventListener('disconnect', onSerialDisconnect);
+
+      setStatus('打开 RFCOMM…', 'busy');
+      await port.open({ baudRate: 115200 });
+      S.transport = 'rfcomm';
+      S.gaiaBuf = new Uint8Array(0);
+      S.serialWriter = port.writable ? port.writable.getWriter() : null;
+      if (!S.serialWriter) throw new Error('串口不可写');
+      S.connected = true;
+      S.readLoopDone = startSerialReadLoop(port);
+
+      setControlsEnabled(true);
+      el.infoTransport.textContent = '经典蓝牙 RFCOMM（Web Serial）';
+      el.infoWrite.textContent = `00000837 GAIA v${S.gaiaVer}`;
+      setStatus('已连接（RFCOMM）', 'on');
+      const info = port.getInfo ? port.getInfo() : {};
+      log('sy', `已通过经典蓝牙 RFCOMM 连接${info.bluetoothServiceClassId ? ' · ' + info.bluetoothServiceClassId : ''}`);
+      banner('经典蓝牙 RFCOMM 通道已建立，开始握手。', 'ok');
+
+      await handshake();
+      if (S.gaiaVer === 3) {
+        for (const cmd of [0x0202, 0x0203, 0x0204, 0x0205, 0x0206]) {
+          await fire(VENDOR_VIVO, cmd, []).catch(() => {});
+        }
+      }
+      await bootstrap();
+      startPolling();
+    } catch (e) {
+      log('er', 'RFCOMM 连接失败：' + (e.message || e));
+      banner(explainError(e, 'rfcomm'), 'err');
+      setStatus('连接失败');
+      await cleanup();
+    } finally {
+      el.btnConnect.disabled = false;
+      if (navigator.bluetooth) el.btnConnectBle.disabled = false;
+    }
+  }
+
+  async function connectBle(){
     if (!navigator.bluetooth) {
       banner('这个浏览器没有 Web Bluetooth。桌面用 Chrome / Edge 89+，Android 用 Chrome；iOS 全系不支持。', 'err');
       return;
     }
     el.btnConnect.disabled = true;
-    setStatus('选择设备…', 'busy');
+    el.btnConnectBle.disabled = true;
+    setStatus('扫描 BLE 设备…', 'busy');
     try {
       const opts = S.findAll
         ? { acceptAllDevices: true, optionalServices: [SVC] }
-        : { filters: [{ namePrefix: 'vivo' }, { namePrefix: 'iQOO' }, { namePrefix: 'iQOO TWS' }], optionalServices: [SVC] };
+        : { filters: [{ namePrefix: 'vivo' }, { namePrefix: 'iQOO' }, { namePrefix: 'iQOO TWS' }, { services: [SVC] }], optionalServices: [SVC] };
       const device = await navigator.bluetooth.requestDevice(opts);
       S.device = device;
       device.addEventListener('gattserverdisconnected', onDisconnected);
@@ -1194,41 +1534,44 @@
       S.chN = await svc.getCharacteristic(CH_N);
       await S.chN.startNotifications();
       S.chN.addEventListener('characteristicvaluechanged', onNotify);
+      S.transport = 'gatt';
       S.connected = true;
-      el.btnDisconnect.disabled = false;
-      el.btnRaw.disabled = false;
-      el.btnFind.disabled = false;
-      el.btnWearRefresh.disabled = false;
-      el.swWear.disabled = false;
-      el.swGame.disabled = false;
-      el.swSpatial.disabled = false;
-      el.btnMultiRefresh.disabled = false;
+      setControlsEnabled(true);
+      el.infoTransport.textContent = 'BLE GATT（Web Bluetooth）';
       el.infoWrite.textContent = (S.chW.properties && S.chW.properties.writeWithoutResponse)
         ? '00001101（withoutRsp ✓）' : '00001101（withRsp 降级）';
-      setStatus('已连接', 'on');
-      log('sy', `已连接：${device.name || '(无名称)'}`);
-      banner('通道已建立，开始握手。若长时间无回包，先在手机上划掉「vivo耳机」App。', 'ok');
+      setStatus('已连接（BLE）', 'on');
+      log('sy', `已通过 BLE 连接：${device.name || '(无名称)'}`);
+      banner('BLE 通道已建立，开始握手。若长时间无回包，先在手机上划掉「vivo耳机」App。', 'ok');
 
       await handshake();
       await bootstrap();
       startPolling();
     } catch (e) {
-      log('er', '连接失败：' + (e.message || e));
-      banner(explainError(e), 'err');
+      log('er', 'BLE 连接失败：' + (e.message || e));
+      banner(explainError(e, 'gatt'), 'err');
       setStatus('连接失败');
       try { if (S.device && S.device.gatt.connected) S.device.gatt.disconnect(); } catch(_) {}
-      cleanup();
+      await cleanup();
     } finally {
-      el.btnConnect.disabled = false;
+      if (navigator.serial) el.btnConnect.disabled = false;
+      el.btnConnectBle.disabled = false;
     }
   }
 
-  function explainError(e){
+  function explainError(e, mode){
     const m = (e && e.message) || String(e);
-    if (/User cancelled|chooser/i.test(m)) return '已取消选择设备。';
-    if (/NotFoundError/i.test(m)) return '没选到设备。在「连接信息」里勾选「显示全部蓝牙设备」再试。';
-    if (/NetworkError|GATT operation failed|Connection failed/i.test(m)) {
-      return 'GATT 连不上：耳机很可能正被手机上的「vivo耳机」App 占用，先在后台划掉它，或关掉手机蓝牙再试。';
+    if (/User cancelled|chooser|No port selected/i.test(m)) return '已取消选择设备。';
+    if (/NotFoundError/i.test(m)) {
+      if (mode === 'rfcomm') {
+        return '没有找到暴露 00000837 GAIA 服务的已配对设备：请先在 Windows「设置 → 蓝牙和设备」配对耳机，或在「连接信息」里勾选「列出全部串口/蓝牙端口」再试。';
+      }
+      return 'BLE 扫描框没找到正在广播的设备（Windows 上已配对的耳机通常停止 BLE 广播）。电脑端请改点「连接耳机（经典蓝牙）」！或勾选「显示全部蓝牙设备」再试。';
+    }
+    if (/NetworkError|GATT operation failed|Connection failed|Failed to open serial port/i.test(m)) {
+      return mode === 'rfcomm'
+        ? 'RFCOMM 打开失败：确认耳机已开机且在电脑蓝牙附近（没被另一个客户端占住通道），可先断连手机「vivo耳机」App 再重试。'
+        : 'GATT 连不上：耳机很可能正被手机上的「vivo耳机」App 占用，先在后台划掉它，或关掉手机蓝牙再试；Windows 端推荐改用「连接耳机（经典蓝牙）」。';
     }
     return '连接失败：' + m;
   }
@@ -1239,7 +1582,12 @@
       log('sy', `握手成功：${hex(r.payload)}`);
     } catch (e) {
       log('er', '握手 0x0300 无回包（继续尝试查询，但大概率没有状态）');
-      banner('握手超时：链路通了但协议没应答。多半是通道被别的客户端占用，或这不是 vivo GAIA 设备。', 'err');
+      banner(
+        S.transport === 'rfcomm'
+          ? '握手超时：端口开了但没收到 GAIA 应答。确认选的是 vivo 耳机且在开机连接状态；老型号（如 TWS 3e/Air3 Pro）请在「连接信息」切到 GAIA v3 后重连。'
+          : '握手超时：链路通了但协议没应答。多半是通道被别的客户端占用，或这不是 vivo GAIA 设备。',
+        'err'
+      );
     }
   }
 
@@ -1261,6 +1609,7 @@
       try { await fn(); }
       catch (e) { log('er', `${name}：${e.message}`); }
     }
+    queryCodec(true);
   }
 
   function startPolling(){
@@ -1280,32 +1629,44 @@
 
   function stopPolling(){ if (S.timer) { clearInterval(S.timer); S.timer = null; } }
 
-  function disconnect(){
+  async function disconnect(){
     try { if (S.device && S.device.gatt.connected) S.device.gatt.disconnect(); } catch(_) {}
-    onDisconnected();
+    await onDisconnected();
   }
 
-  function onDisconnected(){
-    cleanup();
+  async function onDisconnected(){
+    await cleanup();
     setStatus('已断开');
     log('er', '连接已断开');
   }
 
-  function cleanup(){
+  async function cleanup(){
     stopPolling();
+    const prevTransport = S.transport;
+    const prevPort = S.port;
+    const prevReader = S.serialReader;
+    const prevWriter = S.serialWriter;
     S.connected = false;
+    S.transport = null;
     S.chW = S.chN = null; S.server = null;
+    S.port = null; S.serialReader = null; S.serialWriter = null;
+    S.gaiaBuf = new Uint8Array(0);
     S.battL = S.battR = S.battC = null;
     S.pending.forEach(p => { clearTimeout(p.timer); p.reject(new Error('已断开')); });
     S.pending.clear();
-    el.btnDisconnect.disabled = true;
-    el.btnRaw.disabled = true;
-    el.btnFind.disabled = true;
-    el.btnWearRefresh.disabled = true;
-    el.swWear.disabled = true;
-    el.swGame.disabled = true;
-    el.swSpatial.disabled = true;
-    el.btnMultiRefresh.disabled = true;
+    if (prevTransport === 'rfcomm' || prevPort) {
+      try { if (prevReader) await prevReader.cancel(); } catch(_) {}
+      try { if (prevWriter) prevWriter.releaseLock(); } catch(_) {}
+      try {
+        if (prevPort) {
+          prevPort.removeEventListener('disconnect', onSerialDisconnect);
+          await prevPort.close();
+        }
+      } catch(_) {}
+    }
+    setControlsEnabled(false);
+    el.infoTransport.textContent = '未连接（桌面首选 RFCOMM）';
+    el.infoWrite.textContent = '--';
     ['battL','battR','battC'].forEach(id => {
       const box = $(id); box.classList.add('stale');
       box.querySelector('.v').textContent = '--';
@@ -1326,7 +1687,8 @@
   }
 
   /* ========== 事件绑定 ========== */
-  el.btnConnect.addEventListener('click', connect);
+  el.btnConnect.addEventListener('click', connectRfcomm);
+  el.btnConnectBle.addEventListener('click', connectBle);
   el.btnDisconnect.addEventListener('click', disconnect);
   el.btnClearLog.addEventListener('click', () => { el.log.innerHTML = ''; });
   el.btnRaw.addEventListener('click', sendRaw);
@@ -1337,6 +1699,7 @@
   el.swGame.addEventListener('click', toggleGame);
   el.swSpatial.addEventListener('click', toggleSpatial);
   el.btnMultiRefresh.addEventListener('click', refreshMulti);
+  el.btnCodecQuery.addEventListener('click', () => queryCodec(false));
 
   el.noiseSeg.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1358,13 +1721,25 @@
     const b = e.target.closest('button'); if (!b) return;
     setEq(Number(b.dataset.eq));
   });
+  el.codecSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    setCodec(b.dataset.codec);
+  });
 
   const infoCard = el.infoStats.closest('.card');
-  const opt = document.createElement('label');
-  opt.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:11px;font-size:12px;color:var(--dim);cursor:pointer';
-  opt.innerHTML = '<input type="checkbox" id="chkAll" style="accent-color:#9d7bff;width:15px;height:15px"> 显示全部蓝牙设备（名字不是 vivo 开头时用）';
-  infoCard.appendChild(opt);
-  opt.querySelector('input').addEventListener('change', e => { S.findAll = e.target.checked; });
+  const optBox = document.createElement('div');
+  optBox.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:11px;font-size:12px;color:var(--dim)';
+  optBox.innerHTML =
+    '<label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="chkAllSerial" style="accent-color:#9d7bff;width:15px;height:15px"> 列出全部串口 / 蓝牙端口（RFCOMM 过滤不到时勾）</label>' +
+    '<label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="chkAll" style="accent-color:#9d7bff;width:15px;height:15px"> BLE 扫描显示全部蓝牙设备（名称非 vivo 时勾）</label>' +
+    '<label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="chkV3" style="accent-color:#9d7bff;width:15px;height:15px"> 经典蓝牙使用 GAIA v3（老款 TWS 3e / Air3 Pro 勾）</label>';
+  infoCard.appendChild(optBox);
+  optBox.querySelector('#chkAllSerial').addEventListener('change', e => { S.findAllSerial = e.target.checked; });
+  optBox.querySelector('#chkAll').addEventListener('change', e => { S.findAll = e.target.checked; });
+  optBox.querySelector('#chkV3').addEventListener('change', e => {
+    S.gaiaVer = e.target.checked ? 3 : 4;
+    el.infoGaiaVer.textContent = S.gaiaVer === 3 ? 'v3（TWS 3e / Air3 Pro）' : 'v4（TWS 4/5 家族）';
+  });
 
   /* ========== 古见同学氛围同步 ========== */
   const peekBtn = $('btnPeek');
@@ -1374,9 +1749,9 @@
   });
 
   const idleLines = [
-    '「……那个，这是 vivo TWS 5 HiFi 的 BLE GATT 控制台。要连接耳机吗？」',
+    '「……那个，这是 vivo TWS 5 HiFi 的网页控制台。电脑端推荐用经典蓝牙直接连已配对的耳机。」',
     '「（悄悄在本子上写：手机上的『vivo耳机』App 必须先划掉，不然网页连不上）」',
-    '「……如果设备列表空空的，去连接信息里勾『显示全部蓝牙设备』试试吧。」'
+    '「……BLE 扫描框空空的没关系！Windows 上耳机配对后常停发广播，点「连接耳机（经典蓝牙）」就能看见了。」'
   ];
   let idleIdx = 0;
   $('komiAvatarBtn').addEventListener('click', () => {
@@ -1424,15 +1799,26 @@
   }
   new MutationObserver(syncKomi).observe(el.statusText, { childList: true, characterData: true, subtree: true });
 
-  if (!navigator.bluetooth) {
-    banner('当前浏览器不支持 Web Bluetooth。请用桌面 Chrome / Edge（≥89）或 Android Chrome 打开本页。', 'err');
+  const hasSerial = !!navigator.serial;
+  const hasBt = !!navigator.bluetooth;
+  if (!window.isSecureContext) {
+    banner('Web Serial / Web Bluetooth 需要 HTTPS 或 localhost 安全上下文。', 'err');
     el.btnConnect.disabled = true;
-  } else if (!window.isSecureContext) {
-    banner('Web Bluetooth 需要 HTTPS 或 localhost。', 'err');
+    el.btnConnectBle.disabled = true;
+  } else if (!hasSerial && !hasBt) {
+    banner('当前浏览器不支持 Web Serial 和 Web Bluetooth。桌面请用 Chrome / Edge（≥117），Android 用 Chrome；iOS 全系不支持。', 'err');
     el.btnConnect.disabled = true;
+    el.btnConnectBle.disabled = true;
+  } else if (!hasSerial) {
+    // 移动端 Chrome 等无 Web Serial：自动将主按钮作为 BLE 连接
+    el.btnConnect.style.display = 'none';
+    el.btnConnectBle.classList.add('primary');
+    el.btnConnectBle.textContent = '连接耳机（BLE）';
+  } else if (!hasBt) {
+    el.btnConnectBle.disabled = true;
   }
 
-  log('sy', 'vivo TWS 5 HiFi 控制台就绪，点「连接耳机」开始');
+  log('sy', 'vivo TWS 5 HiFi 控制台就绪（桌面端优先点「连接耳机（经典蓝牙）」）');
   setStatus('未连接');
   el.devList.innerHTML = '<div class="empty">未连接</div>';
 })();

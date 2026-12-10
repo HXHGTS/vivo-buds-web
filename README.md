@@ -1,8 +1,8 @@
 # vivo TWS 5 HiFi 网页控制台
 
-用浏览器直接控制 vivo / iQOO TWS 耳机：电量、降噪三档 + 强度/场景、通透人声增强、音效 EQ（含大师 Hi-Fi）、多设备连接、佩戴状态。
+用浏览器直接控制 vivo / iQOO TWS 耳机：电量、降噪三档 + 强度/场景、通透人声增强、音效 EQ（含大师 Hi-Fi）、音频编解码探测（LHDC/LDAC/AAC/SBC）、多设备连接、佩戴状态。
 
-纯静态单文件 `index.html`，**零依赖、零构建、零安装**，走 **Web Bluetooth** 直连耳机 BLE GATT 通道。
+纯静态单文件 `index.html`，**零依赖、零构建、零安装**，支持 **桌面端经典蓝牙 RFCOMM（Web Serial）** 与 **BLE GATT（Web Bluetooth）** 双通道直连。
 
 > 状态：协议字节来自公开逆向工程与 TWS 5 真机验证；本页面在 **vivo TWS 5 HiFi** 上的逐项回读仍待真机核实。
 > 面板自带原始帧日志与命令台，所有"不支持"都应该是测出来的，不是猜出来的。
@@ -20,10 +20,13 @@ GATT 正是 Web Bluetooth 的地盘，所以网页可以直连，不用装任何
 
 | 通道 | UUID | 谁在用 | 帧封装 |
 |---|---|---|---|
-| BLE GATT 服务 | `00001100-d102-11e1-9b23-00025b00a5a5` | 官方 iOS App（本页面） | **裸 content**：`vendor(2) + cmd(2) + payload` |
+| BLE GATT 服务 | `00001100-d102-11e1-9b23-00025b00a5a5` | 官方 iOS App（移动/BLE 通道） | **裸 content**：`vendor(2) + cmd(2) + payload` |
 | └ 写特征 | `00001101-…` | 同上（`writeWithoutResponse`） | — |
 | └ 通知特征 | `00001102-…` | 同上（notify） | — |
-| 私有 SPP | `00000837-d102-11e1-9b23-00025b00a5a5` | 官方 Android App | `FF ver flags len \| vendor cmd \| payload [xor]` |
+| 私有 SPP / RFCOMM | `00000837-d102-11e1-9b23-00025b00a5a5` | 官方 Android App（**桌面 Chrome / Edge ≥ 117 Web Serial 首选**） | `FF ver flags len \| vendor cmd \| payload [xor]` |
+
+> **为什么桌面端改用 Web Serial RFCOMM 作为首选？**
+> Windows 11 上耳机配对或连上电脑音频后通常会停止发送可发现 BLE 广播（开关蓝牙也会立刻重连而不进入广播态），导致 `navigator.bluetooth.requestDevice()` 选择框空空如也。改走桌面 Chrome / Edge ≥ 117 的 Web Serial Bluetooth RFCOMM，直接从系统已配对设备枚举 `00000837-…`，无需 BLE 广播即可直连。
 
 GATT 侧没有 `FF` 帧头、没有版本/长度字段——GATT 自己就提供消息边界，帧头是多余的。
 **两条通道的帧不能混用**，这是移植时最容易翻车的地方。
@@ -34,10 +37,10 @@ GATT 侧没有 `FF` 帧头、没有版本/长度字段——GATT 自己就提供
 
 ## 先决条件
 
-1. **桌面 Chrome / Edge ≥ 89**（首选），或 Android Chrome（需给「附近设备」权限）
+1. **桌面 Chrome / Edge ≥ 117**（支持 Web Serial Bluetooth RFCOMM + Web Bluetooth），或 Android Chrome（需给「附近设备」权限，走 BLE GATT）
 2. 耳机已与这台电脑**配对过**（音频能正常连上即可）
-3. 手机上的 **「vivo耳机」App 必须退到后台划掉** —— GATT 是独占的，抢不到只会静默失败
-4. 必须用 **https 或 localhost** 打开，`file://` 不行（Web Bluetooth 要求安全上下文）
+3. 手机上的 **「vivo耳机」App 必须退到后台划掉** —— 通道是独占的，抢不到只会静默失败
+4. 必须用 **https 或 localhost** 打开，`file://` 不行（Web Serial / Web Bluetooth 要求安全上下文）
 
 ```bash
 # 本地起一个也行
@@ -57,6 +60,7 @@ python3 -m http.server 8848
 | 通透效果 | 标准 / 人声增强 | `0x0130` byte2 |
 | 长按循环 | 耳机柄长按切换集合（降噪+通透+关闭 等 4 组） | `0x0231` / `0x0131` |
 | 音效 | 标准 / 清澈人声 / 超重低音 / 清亮高音 / 悠扬听书 / **大师 Hi-Fi** | `0x0218` / `0x0118` |
+| 编解码（实验） | LHDC / LDAC / AAC / SBC 探测切换与回读（注：Windows 原生仅支持 SBC/AAC） | `0x0257` / `0x0157` |
 | 空间音频 | APK 推断开关（能力矩阵声明支持，待实测） | `0x0239` / `0x0139` |
 | 佩戴 | 左/右耳 佩戴中 / 在盒 / 已摘下 + 佩戴检测开关 | `0x020D` / `0x0103` |
 | 多连接 | 设备列表、切换、断开（下发全量表） | `0x0249` / `0x014A` |
@@ -147,9 +151,10 @@ bit0 左在盒 · bit1 右在盒 · bit2 左佩戴 · bit3 右佩戴。某耳两
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| 选择框里没有耳机 | 耳机没在广播 → 先播几秒音乐；或换个蓝牙适配器；或勾「显示全部蓝牙设备」 |
-| 出现但连不上 / `NetworkError` | 手机上「vivo耳机」App 还占着 GATT，划掉它；或关掉手机蓝牙再试 |
-| 连上但握手 `0x0300` 超时 | 通道不是活的 GAIA 通道：检查是不是别的品牌耳机 / 已被别的客户端抢走 |
+| BLE 选择框里没有耳机（开关蓝牙也没用） | Windows 上已配对/已连接耳机常不发 BLE 广播 → 改点顶部**「连接耳机（经典蓝牙）」**走 RFCOMM；或先让耳机进配对广播态再勾「BLE 扫描显示全部蓝牙设备」 |
+| RFCOMM 找不到设备 | 耳机未与当前电脑配对，或浏览器低于 Chrome/Edge 117 → 先在 Windows 蓝牙设置配对；或勾选「列出全部串口 / 蓝牙端口」 |
+| 出现但连不上 / `NetworkError` | 手机上「vivo耳机」App 还占着通道，划掉它；或关掉手机蓝牙再试 |
+| 连上但握手 `0x0300` 超时 | 通道不是活的 GAIA 通道；若为 TWS 3e / Air3 Pro 等老款，在「连接信息」勾「经典蓝牙使用 GAIA v3」后重连 |
 | 电量有、降噪没反应 | 该固件可能拒收当前 payload 形态，用命令台试 `0130 00 03 01` 并看日志 |
 | 全部超时 | 换 Chrome，看 `chrome://device-log`（比 JS 报错详细得多） |
 
