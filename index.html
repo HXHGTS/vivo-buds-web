@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#121324">
 <link rel="icon" type="image/png" href="./assets/komi-favicon.png">
-<title>vivo TWS 5 HiFi · 古见同学控制台 (GATT)</title>
-<meta name="description" content="用浏览器直接控制 vivo / iQOO TWS 5 HiFi 耳机：电量、降噪强度/场景、通透人声增强、长按循环、大师 Hi-Fi EQ、佩戴状态与检测、多连接。">
+<title>vivo / iQOO TWS 耳机 · 古见同学控制台 (GATT)</title>
+<meta name="description" content="用浏览器直接控制 vivo / iQOO TWS 耳机：电量、降噪强度/场景、通透人声增强、长按循环、EQ、佩戴状态与检测、多连接。">
 <style>
   :root{
     --bg:#0d0e1a;
@@ -337,12 +337,12 @@
         <span>古见硝子 · 耳机看板</span>
         <span class="sub-pill" id="komiMoodTag">待机中</span>
       </div>
-      <div class="komi-speech" id="komiSpeech">「……那个，这是 vivo TWS 5 HiFi 的 BLE GATT 控制台。要连接耳机吗？」</div>
+      <div class="komi-speech" id="komiSpeech">「……那个，这是 vivo / iQOO TWS 耳机的 BLE GATT 控制台。要连接耳机吗？」</div>
     </div>
   </div>
 
   <header class="top">
-    <h1><span class="dot" id="dot"></span><span id="h1Name">vivo TWS 5 HiFi 控制台</span></h1>
+    <h1><span class="dot" id="dot"></span><span id="h1Name">vivo / iQOO TWS 控制台</span></h1>
     <span class="tag" id="statusText">未连接</span>
     <div class="head-actions">
       <button class="primary" id="btnConnect">连接耳机（经典蓝牙）</button>
@@ -458,7 +458,7 @@
         <summary>编解码切换说明 &amp; 探测字节映射</summary>
         <div class="adv" style="margin-top:6px">
           1. <b>系统协商限制</b>：蓝牙音频编解码由发射端（手机 / 电脑蓝牙音频栈）与耳机 A2DP 协商决定；<b>Windows 11 原生仅支持 SBC / AAC</b>，不支持 LDAC / LHDC（需 BlueCaster 或 Alternative A2DP Driver 等第三方驱动）。<br>
-          2. <b>vivo 私有命令</b>：<code>0x0157</code>（设置）/ <code>0x0257</code>（查询）。TWS 5 Hi-Fi 实测回包：<code>00 04 00</code> = AAC、<code>00 03 00</code> = LDAC、<code>00 05 00</code> = LHDC（SBC 待抓包）。<br>
+          2. <b>vivo 私有命令</b>：<code>0x0157</code>（设置）/ <code>0x0257</code>（查询）。<span id="codecModelFact">0x0257 回包映射按 TWS 5 Hi-Fi 实测预置，其它型号请以实机回读为准。</span><br>
           3. 探测 / 下发字节映射（十六进制；回包与设置共用，可按实机继续校准）：
           <div class="codec-map">
             <label>LHDC <input id="mapLhdc" value="00 05 00" maxlength="16" spellcheck="false"></label>
@@ -579,12 +579,20 @@
   const ANC_LABEL   = {3:'自适应',1:'轻度',0:'标准',2:'深度',5:'飞机',6:'地铁',7:'公交'};
   const EQ_LABEL    = {0:'标准',1:'清澈人声',2:'超重低音',3:'清亮高音',5:'悠扬听书',11:'大师 Hi-Fi'};
 
-  /* ========== 机型档案（GAIA 0x821B 型号串前缀 → 能力矩阵） ==========
+  /* ========== 机型档案（GAIA 0x821B 型号串前缀 → 能力矩阵 + 整页文案） ==========
      型号串来自 FastPair 型号表：DPD + 年份后两位 + 序号，末位 A 多为 Hi-Fi/TOP 版。
      能力来源：官方 vivo 耳机 App 的 tws_config.json（HyperEars 整理）：
        TWS 4 / 4 Hi-Fi  -> 降噪 / 查找 / 低延迟；无空间音频开关、无多连接开关
        TWS 5 / 5 Hi-Fi  -> 降噪 / 查找 / 空间音频 / 双连开关 / 低延迟
-     未知型号按全功能乐观显示，靠运行期超时收敛。 */
+     未识别型号按全功能乐观显示，靠运行期超时收敛；文案则退回中性统称。 */
+  const DEFAULT_TEXT = {
+    display: 'vivo / iQOO TWS 耳机',
+    intro: '这是 vivo / iQOO TWS 耳机的 BLE GATT 控制台。要连接耳机吗？',
+    desc: '用浏览器直接控制 vivo / iQOO TWS 耳机：电量、降噪强度/场景、通透人声增强、长按循环、EQ、佩戴状态与检测、多连接。',
+    codecFact: '0x0257 回包映射按 TWS 5 Hi-Fi 实测预置，其它型号请以实机回读为准。',
+    eqMasterOff: '这副耳机没有「大师 Hi-Fi」档位。',
+    gaia: 'v4（TWS 4/5 家族）'
+  };
   const DEFAULT_CAPS = {
     eqMaster: true, spatial: true, multiSwitch: true, multiQuery: true, lhdc: true
   };
@@ -592,12 +600,26 @@
     {
       prefix: 'DPD2523', series: 'TWS 5', name: 'vivo TWS 5', hifiName: 'vivo TWS 5 Hi-Fi',
       caps: { eqMaster: true, spatial: true, multiSwitch: true, multiQuery: true, lhdc: true },
-      note: '官方能力矩阵：EQ 含「大师 Hi-Fi」；空间音频与多连接开关可用（三设备）。编解码 LDAC / AAC / SBC / LC3。'
+      note: '官方能力矩阵：EQ 含「大师 Hi-Fi」；空间音频与多连接开关可用（三设备）。编解码 LDAC / AAC / SBC / LC3。',
+      text: {
+        intro: '这是 {name} 的 BLE GATT 控制台。要连接耳机吗？',
+        desc: '用浏览器直接控制 {name}：电量、降噪强度/场景、通透人声增强、长按循环、大师 Hi-Fi EQ、空间音频、佩戴状态与检测、多连接。',
+        codecFact: '{name} 实测回包：<code>00 04 00</code> = AAC、<code>00 03 00</code> = LDAC、<code>00 05 00</code> = LHDC（SBC 待抓包）。',
+        eqMasterOff: '这副耳机没有「大师 Hi-Fi」档位（{series} 系列仅 5 档 EQ）',
+        gaia: 'v4（{series} 家族）'
+      }
     },
     {
       prefix: 'DPD2430', series: 'TWS 4', name: 'vivo TWS 4', hifiName: 'vivo TWS 4 Hi-Fi',
       caps: { eqMaster: false, spatial: false, multiSwitch: false, multiQuery: true, lhdc: false },
-      note: 'TWS 4 系列：EQ 仅 5 档（标准 / 清澈人声 / 超重低音 / 清亮高音 / 悠扬听书），无大师 Hi-Fi；官方 App 不提供空间音频与多连接开关（双连接常开，列表只读）。编解码 LDAC / aptX Adaptive（Hi-Fi 另有 aptX Lossless）/ AAC / SBC / LC3。'
+      note: 'TWS 4 系列：EQ 仅 5 档（标准 / 清澈人声 / 超重低音 / 清亮高音 / 悠扬听书），无大师 Hi-Fi；官方 App 不提供空间音频与多连接开关（双连接常开，列表只读）。编解码 LDAC / aptX Adaptive（Hi-Fi 另有 aptX Lossless）/ AAC / SBC / LC3。',
+      text: {
+        intro: '这是 {name} 的 BLE GATT 控制台。要连接耳机吗？',
+        desc: '用浏览器直接控制 {name}：电量、降噪强度/场景、通透人声增强、长按循环、5 档 EQ、佩戴状态与检测、多连接。',
+        codecFact: '{name} 官方支持 LDAC / aptX Adaptive（Hi-Fi 另有 aptX Lossless）/ AAC / SBC / LC3；<code>0x0257</code> 字节映射沿用 TWS 5 实测值，待真机校准。',
+        eqMasterOff: '这副耳机没有「大师 Hi-Fi」档位（{series} 系列仅 5 档 EQ）',
+        gaia: 'v4（{series} 家族）'
+      }
     }
   ];
   const NOISE_LABEL = {0:'深度降噪',1:'关闭',2:'通透'};
@@ -634,6 +656,7 @@
     noiseRaw:$('noiseRaw'), eqRaw:$('eqRaw'), codecRaw:$('codecRaw'), wearRaw:$('wearRaw'), devList:$('devList'),
     devFirmware:$('devFirmware'), devModel:$('devModel'), devProfile:$('devProfile'),
     profileNote:$('profileNote'), h1Name:$('h1Name'), battWhen:$('battWhen'),
+    komiSpeech:$('komiSpeech'), codecModelFact:$('codecModelFact'),
     infoTransport:$('infoTransport'), infoGaiaVer:$('infoGaiaVer'), infoStats:$('infoStats'), infoWrite:$('infoWrite'),
     wearL:$('wearL'), wearR:$('wearR'), wearLSub:$('wearLSub'), wearRSub:$('wearRSub')
   };
@@ -1227,6 +1250,30 @@
     return null;
   }
 
+  function fillText(tpl, vars){
+    return String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+  }
+
+  function modelDisplay(){
+    return S.profile ? S.profile.display : DEFAULT_TEXT.display;
+  }
+
+  /* 整页文案跟着型号串走：标题 / 描述 / 古见台词 / 编解码说明 / GAIA 家族 */
+  function applyModelText(){
+    const p = S.profile;
+    const display = modelDisplay();
+    const t = Object.assign({}, DEFAULT_TEXT, (p && p.text) || {});
+    const vars = { name: display, series: p ? p.series : '', model: p ? p.model : display };
+
+    document.title = `${display} · 古见同学控制台`;
+    const meta = document.querySelector('meta[name="description"]');
+    if (meta) meta.setAttribute('content', fillText(t.desc, vars));
+    el.h1Name.textContent = `${display} 控制台`;
+    if (el.codecModelFact) el.codecModelFact.innerHTML = fillText(t.codecFact, vars);
+    if (el.infoGaiaVer && S.gaiaVer !== 3) el.infoGaiaVer.textContent = fillText(t.gaia, vars);
+    if (!S.connected) el.komiSpeech.textContent = `「……那个，${fillText(t.intro, vars)}」`;
+  }
+
   function applyCapabilities(){
     const caps = S.profile ? S.profile.caps : DEFAULT_CAPS;
     const master = el.eqSeg.querySelector('button[data-eq="11"]');
@@ -1246,15 +1293,17 @@
 
     if (S.profile) {
       el.devProfile.textContent = `${S.profile.series} · ${S.profile.display}`;
-      el.h1Name.textContent = `${S.profile.display} 控制台`;
       el.profileNote.textContent = S.profile.note || '';
       el.profileNote.style.display = S.profile.note ? '' : 'none';
-      document.title = `${S.profile.display} · 古见同学控制台`;
     } else if (S.model) {
       el.devProfile.textContent = '未知机型（乐观全开）';
       el.profileNote.textContent = '未识别到型号串，按全功能显示；实际不支持的命令会超时。';
       el.profileNote.style.display = '';
+    } else {
+      el.devProfile.textContent = '未识别';
+      el.profileNote.style.display = 'none';
     }
+    applyModelText();
   }
 
   function renderModel(p){
@@ -1276,7 +1325,7 @@
     const legacyPrefix = {
       156: 'DPD2430', 176: 'DPD2430', 177: 'DPD2430',
       180: 'DPD2430', 184: 'DPD2430', 185: 'DPD2430',
-      192: 'DPD2523', 203: 'DPD2523'
+      192: 'DPD2523', 203: 'DPD2523A'
     }[id];
     S.model = id;
     S.profile = legacyPrefix ? profileForModel(legacyPrefix) : null;
@@ -1369,7 +1418,8 @@
     if (!needConnect()) return;
     const caps = S.profile ? S.profile.caps : DEFAULT_CAPS;
     if (code === 11 && !caps.eqMaster) {
-      banner('这副耳机没有「大师 Hi-Fi」档位（TWS 4 系列仅 5 档 EQ）', 'warn');
+      const t = Object.assign({}, DEFAULT_TEXT, (S.profile && S.profile.text) || {});
+      banner(fillText(t.eqMasterOff, { series: S.profile ? S.profile.series : '', name: modelDisplay() }), 'warn');
       return;
     }
     try {
@@ -1960,7 +2010,8 @@
   optBox.querySelector('#chkAll').addEventListener('change', e => { S.findAll = e.target.checked; });
   optBox.querySelector('#chkV3').addEventListener('change', e => {
     S.gaiaVer = e.target.checked ? 3 : 4;
-    el.infoGaiaVer.textContent = S.gaiaVer === 3 ? 'v3（TWS 3e / Air3 Pro）' : 'v4（TWS 4/5 家族）';
+    if (S.gaiaVer === 3) el.infoGaiaVer.textContent = 'v3（TWS 3e / Air3 Pro）';
+    else applyModelText();
   });
 
   /* ========== 古见同学氛围同步 ========== */
@@ -1970,18 +2021,24 @@
     peekBtn.textContent = on ? '🎛 返回控制台' : '✨ 壁纸透视';
   });
 
-  const idleLines = [
-    '「……那个，这是 vivo TWS 5 HiFi 的网页控制台。电脑端推荐用经典蓝牙直接连已配对的耳机。」',
-    '「（悄悄在本子上写：手机上的『vivo耳机』App 必须先划掉，不然网页连不上）」',
-    '「……BLE 扫描框空空的没关系！Windows 上耳机配对后常停发广播，点「连接耳机（经典蓝牙）」就能看见了。」'
-  ];
+  function idleLines(){
+    return [
+      `「……那个，这是 ${modelDisplay()} 的网页控制台。电脑端推荐用经典蓝牙直接连已配对的耳机。」`,
+      '「（悄悄在本子上写：手机上的『vivo耳机』App 必须先划掉，不然网页连不上）」',
+      '「……BLE 扫描框空空的没关系！Windows 上耳机配对后常停发广播，点「连接耳机（经典蓝牙）」就能看见了。」'
+    ];
+  }
   let idleIdx = 0;
   $('komiAvatarBtn').addEventListener('click', () => {
     if (!S.connected) {
-      idleIdx = (idleIdx + 1) % idleLines.length;
-      $('komiSpeech').textContent = idleLines[idleIdx];
+      const lines = idleLines();
+      idleIdx = (idleIdx + 1) % lines.length;
+      $('komiSpeech').textContent = lines[idleIdx];
     } else {
-      $('komiSpeech').textContent = '「……♪（古见同学正在专心听大师 Hi-Fi 调音中）」';
+      const master = S.profile ? S.profile.caps.eqMaster : DEFAULT_CAPS.eqMaster;
+      $('komiSpeech').textContent = master
+        ? '「……♪（古见同学正在专心听大师 Hi-Fi 调音中）」'
+        : '「……♪（古见同学正在专心听歌中）」';
     }
   });
 
@@ -2003,8 +2060,11 @@
         mood.textContent = '大师 Hi-Fi ♪';
         speech.textContent = '「……正在用大师 Hi-Fi 音效听歌中 ♪」';
       } else {
+        const master = S.profile ? S.profile.caps.eqMaster : DEFAULT_CAPS.eqMaster;
         mood.textContent = '已连接 ♪';
-        speech.textContent = '「……连上了！需要切换降噪强度或大师音效吗？」';
+        speech.textContent = master
+          ? '「……连上了！需要切换降噪强度或大师音效吗？」'
+          : '「……连上了！需要切换降噪强度或 EQ 预设吗？」';
       }
     } else if (st.indexOf('连接') >= 0 || st.indexOf('选择') >= 0) {
       if (st.indexOf('失败') >= 0) {
@@ -2040,7 +2100,7 @@
     el.btnConnectBle.disabled = true;
   }
 
-  log('sy', 'vivo TWS 5 HiFi 控制台就绪（桌面端优先点「连接耳机（经典蓝牙）」）');
+  log('sy', 'vivo / iQOO TWS 控制台就绪（桌面端优先点「连接耳机（经典蓝牙）」）');
   setStatus('未连接');
   el.devList.innerHTML = '<div class="empty">未连接</div>';
 })();
