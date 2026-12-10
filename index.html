@@ -347,6 +347,7 @@
     <div class="head-actions">
       <button class="primary" id="btnConnect">连接耳机（经典蓝牙）</button>
       <button id="btnConnectBle">BLE 连接</button>
+      <button id="btnConnectBridge" title="Chrome 枚举不到 00000837 时用：先在电脑上运行 bridge/start.cmd，再打开 http://127.0.0.1:8765/">本地桥连接</button>
       <button class="danger" id="btnDisconnect" disabled>断开</button>
     </div>
   </header>
@@ -375,7 +376,7 @@
         </div>
       </div>
       <div class="kv" style="margin-top:12px"><span class="k">固件版本</span><span class="v" id="devFirmware">--</span></div>
-      <div class="kv"><span class="k">型号 ID</span><span class="v" id="devModel">--</span></div>
+      <div class="kv"><span class="k">型号</span><span class="v" id="devModel">--</span></div>
       <div class="kv"><span class="k">电量更新</span><span class="v" id="battWhen">--</span></div>
       <div class="row" style="margin-top:6px;padding-bottom:0">
         <div class="lbl"><b>查找耳机（0x0120）</b><span>先确认两只耳机已摘下，响铃很大声</span></div>
@@ -577,9 +578,9 @@
 
   /* ========== 状态 ========== */
   const S = {
-    transport:null, // 'rfcomm' | 'gatt' | null
+    transport:null, // 'rfcomm' | 'gatt' | 'bridge' | null
     device:null, server:null, chW:null, chN:null,
-    port:null, serialReader:null, serialWriter:null, readLoopDone:null,
+    port:null, serialReader:null, serialWriter:null, readLoopDone:null, ws:null,
     connected:false,
     gaiaVer:4,
     gaiaBuf:new Uint8Array(0),
@@ -598,7 +599,7 @@
 
   const $ = (id) => document.getElementById(id);
   const el = {
-    dot:$('dot'), statusText:$('statusText'), btnConnect:$('btnConnect'), btnConnectBle:$('btnConnectBle'), btnDisconnect:$('btnDisconnect'),
+    dot:$('dot'), statusText:$('statusText'), btnConnect:$('btnConnect'), btnConnectBle:$('btnConnectBle'), btnConnectBridge:$('btnConnectBridge'), btnDisconnect:$('btnDisconnect'),
     banner:$('banner'), log:$('log'), rawCmd:$('rawCmd'), btnRaw:$('btnRaw'), btnClearLog:$('btnClearLog'),
     btnFind:$('btnFind'), swWear:$('swWear'), swGame:$('swGame'), swSpatial:$('swSpatial'),
     btnWearRefresh:$('btnWearRefresh'), btnMultiRefresh:$('btnMultiRefresh'), btnCodecQuery:$('btnCodecQuery'),
@@ -687,7 +688,7 @@
   }
 
   function encodeWireFrame(vendor, cmd, payload){
-    if (S.transport === 'rfcomm') {
+    if (S.transport === 'rfcomm' || S.transport === 'bridge') {
       return encodeGaiaFrame(gaiaVersionFor(vendor, cmd), vendor, cmd, payload);
     }
     return encodeFrame(vendor, cmd, payload);
@@ -721,6 +722,9 @@
     if (S.transport === 'rfcomm') {
       if (!S.serialWriter) throw new Error('串口未连接');
       await S.serialWriter.write(bytes);
+    } else if (S.transport === 'bridge') {
+      if (!S.ws || S.ws.readyState !== WebSocket.OPEN) throw new Error('本地桥未连接');
+      S.ws.send(bytes);
     } else {
       if (!S.chW) throw new Error('未连接');
       const props = S.chW.properties || {};
@@ -1171,6 +1175,17 @@
 
   function renderModel(p){
     if (!p || !p.length) return;
+    // 实测 TWS 5 HiFi：00 08 "DPD2523A" 05 "2710Y" —— ASCII 型号 + 后缀；
+    // 老固件/其它型号才回数字 id。
+    if (p.length >= 3 && p[0] === 0 && p[1] > 0 && p[1] <= p.length - 2) {
+      const body = p.slice(2, 2 + p[1]);
+      const txt = new TextDecoder('utf-8', {fatal:false}).decode(body).replace(/[\x00\s]+$/g, '');
+      if (txt && /^[\x20-\x7E]+$/.test(txt)) {
+        S.model = txt;
+        el.devModel.textContent = txt;
+        return;
+      }
+    }
     const id = p.length >= 2 && p[0] === 0 ? p[1] : p[0];
     S.model = id;
     el.devModel.textContent = `0x${hex2(id)} (${id}) ${modelName(id)}`.trim();
@@ -1559,6 +1574,87 @@
     }
   }
 
+  /* 本地桥：Chrome 枚举不到自定义 RFCOMM 服务时的兜底通道。
+     电脑上先运行 bridge/start.cmd（Python 直连 00000837），
+     页面由桥托管在 http://127.0.0.1:8765/ 时走同源 /ws，否则回落到 ws://127.0.0.1:8765/ws。 */
+  function bridgeUrl(){
+    const host = location.hostname;
+    const local = host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+    if (local) return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+    return 'ws://127.0.0.1:8765/ws';
+  }
+
+  async function connectBridge(){
+    if (S.connected) return;
+    el.btnConnect.disabled = true;
+    el.btnConnectBle.disabled = true;
+    el.btnConnectBridge.disabled = true;
+    setStatus('连接本地桥…', 'busy');
+    const url = bridgeUrl();
+    let ws = null;
+    try {
+      ws = new WebSocket(url);
+      ws.binaryType = 'arraybuffer';
+      let settle = { resolve: null, reject: null };
+      const readyP = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+      ws.onmessage = ev => {
+        if (typeof ev.data === 'string') {
+          try {
+            const m = JSON.parse(ev.data);
+            if (!m) return;
+            if (m.type === 'status') {
+              if (m.state === 'ready') settle.resolve();
+              else {
+                setStatus('本地桥：' + (m.message || '连接中…'), 'busy');
+                log('sy', '本地桥：' + (m.message || m.state));
+              }
+            } else if (m.type === 'error') {
+              banner('本地桥：' + m.message, 'err');
+              log('er', '本地桥：' + m.message);
+              settle.reject(new Error(m.message));
+            }
+          } catch (_) {}
+          return;
+        }
+        feedGaiaStream(new Uint8Array(ev.data));
+      };
+      ws.onclose = () => {
+        settle.reject(new Error('本地桥已断开'));
+        if (S.transport === 'bridge') onDisconnected();
+      };
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('本地桥 4 秒没响应')), 4000);
+        ws.onopen = () => { clearTimeout(timer); resolve(); };
+        ws.onerror = () => { clearTimeout(timer); reject(new Error('连不上 ' + url)); };
+      });
+      const readyTimer = setTimeout(() => settle.reject(new Error('30 秒内没连上耳机 RFCOMM（耳机可能被手机 App 占用，或未开机）')), 30000);
+      try { await readyP; } finally { clearTimeout(readyTimer); }
+      S.ws = ws;
+      S.transport = 'bridge';
+      S.gaiaBuf = new Uint8Array(0);
+      S.connected = true;
+      setControlsEnabled(true);
+      el.infoTransport.textContent = '本地桥（RFCOMM 00000837）';
+      el.infoWrite.textContent = `00000837 GAIA v${S.gaiaVer}（bridge）`;
+      setStatus('已连接（本地桥）', 'on');
+      log('sy', `已通过本地桥连接：${url}`);
+      banner('本地桥已建立，开始握手。', 'ok');
+      await handshake();
+      await bootstrap();
+      startPolling();
+    } catch (e) {
+      log('er', '本地桥连接失败：' + (e.message || e));
+      banner('本地桥连接失败：' + (e.message || e) + '。先在电脑上运行 bridge/start.cmd，再打开 http://127.0.0.1:8765/', 'err');
+      setStatus('连接失败');
+      try { if (ws) ws.close(); } catch (_) {}
+      await cleanup();
+    } finally {
+      el.btnConnect.disabled = false;
+      el.btnConnectBle.disabled = false;
+      el.btnConnectBridge.disabled = false;
+    }
+  }
+
   function explainError(e, mode){
     const m = (e && e.message) || String(e);
     if (/User cancelled|chooser|No port selected/i.test(m)) return '已取消选择设备。';
@@ -1582,12 +1678,18 @@
       log('sy', `握手成功：${hex(r.payload)}`);
     } catch (e) {
       log('er', '握手 0x0300 无回包（继续尝试查询，但大概率没有状态）');
-      banner(
-        S.transport === 'rfcomm'
-          ? '握手超时：端口开了但没收到 GAIA 应答。确认选的是 vivo 耳机且在开机连接状态；老型号（如 TWS 3e/Air3 Pro）请在「连接信息」切到 GAIA v3 后重连。'
-          : '握手超时：链路通了但协议没应答。多半是通道被别的客户端占用，或这不是 vivo GAIA 设备。',
-        'err'
-      );
+      let msg;
+      if (S.transport === 'rfcomm') {
+        const svc = (S.port && S.port.getInfo) ? S.port.getInfo().bluetoothServiceClassId : '';
+        msg = (svc && svc.toLowerCase() !== RFCOMM_SVC.toLowerCase())
+          ? `握手超时：当前串口服务是 ${svc}，不是 GAIA 的 00000837。请选设备条目而不是 COM 口，或点「本地桥连接」。`
+          : '握手超时：通道开了但没收到 GAIA 应答。这台机器建议点「本地桥连接」（先在电脑上运行 bridge/start.cmd）。';
+      } else if (S.transport === 'bridge') {
+        msg = '握手超时：本地桥链路通了但耳机没回 GAIA，多半是通道被手机上的「vivo耳机」App 占用。';
+      } else {
+        msg = '握手超时：链路通了但协议没应答。多半是通道被别的客户端占用，或这不是 vivo GAIA 设备。';
+      }
+      banner(msg, 'err');
     }
   }
 
@@ -1646,14 +1748,18 @@
     const prevPort = S.port;
     const prevReader = S.serialReader;
     const prevWriter = S.serialWriter;
+    const prevWs = S.ws;
     S.connected = false;
     S.transport = null;
     S.chW = S.chN = null; S.server = null;
-    S.port = null; S.serialReader = null; S.serialWriter = null;
+    S.port = null; S.serialReader = null; S.serialWriter = null; S.ws = null;
     S.gaiaBuf = new Uint8Array(0);
     S.battL = S.battR = S.battC = null;
     S.pending.forEach(p => { clearTimeout(p.timer); p.reject(new Error('已断开')); });
     S.pending.clear();
+    if (prevWs) {
+      try { prevWs.onclose = null; prevWs.onmessage = null; prevWs.close(); } catch(_) {}
+    }
     if (prevTransport === 'rfcomm' || prevPort) {
       try { if (prevReader) await prevReader.cancel(); } catch(_) {}
       try { if (prevWriter) prevWriter.releaseLock(); } catch(_) {}
@@ -1689,6 +1795,7 @@
   /* ========== 事件绑定 ========== */
   el.btnConnect.addEventListener('click', connectRfcomm);
   el.btnConnectBle.addEventListener('click', connectBle);
+  el.btnConnectBridge.addEventListener('click', connectBridge);
   el.btnDisconnect.addEventListener('click', disconnect);
   el.btnClearLog.addEventListener('click', () => { el.log.innerHTML = ''; });
   el.btnRaw.addEventListener('click', sendRaw);
