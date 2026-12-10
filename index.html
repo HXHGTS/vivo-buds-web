@@ -347,7 +347,7 @@
     <div class="head-actions">
       <button class="primary" id="btnConnect">连接耳机（经典蓝牙）</button>
       <button id="btnConnectBle">BLE 连接</button>
-      <button id="btnConnectBridge" title="Chrome 枚举不到 00000837 时用：先在电脑上运行 bridge/start.cmd，再打开 http://127.0.0.1:8765/">本地桥连接</button>
+      <button id="btnConnectBridge" title="Chrome 枚举不到 00000837 时用：先在电脑上安装/启动本地桥（127.0.0.1:8765），再点这里">本地桥连接</button>
       <button class="danger" id="btnDisconnect" disabled>断开</button>
     </div>
   </header>
@@ -1746,7 +1746,7 @@
       startPolling();
     } catch (e) {
       log('er', '本地桥连接失败：' + (e.message || e));
-      banner('本地桥连接失败：' + (e.message || e) + '。先在电脑上运行 bridge/start.cmd，再打开 http://127.0.0.1:8765/', 'err');
+      banner('本地桥连接失败：' + (e.message || e) + '。先在电脑上安装并启动本地桥（安装包或 bridge/start.cmd），保持 127.0.0.1:8765 在后台运行。', 'err');
       setStatus('连接失败');
       try { if (ws) ws.close(); } catch (_) {}
       await cleanup();

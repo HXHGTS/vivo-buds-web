@@ -48,32 +48,34 @@ function Get-ShortcutPaths {
 
 function Stop-BridgeProcesses {
     $found = $false
+    $targets = New-Object System.Collections.ArrayList
 
     # 1) PID reported by /bridge/health: the instance the user is actually using
     try {
         $h = Invoke-RestMethod -Uri $HealthUrl -UseBasicParsing -TimeoutSec 2
-        if ($h -and $h.pid) {
-            $proc = Get-Process -Id ([int]$h.pid) -ErrorAction SilentlyContinue
-            if ($proc -and $proc.ProcessName -like 'python*') {
-                Stop-Process -Id $proc.Id -Force -ErrorAction Stop
-                $found = $true
-            }
-        }
+        if ($h -and $h.pid) { [void]$targets.Add([int]$h.pid) }
     } catch { }
 
-    # 2) python processes whose command line contains the install dir (run.cmd uses an absolute path)
+    # 2) any process living under the install dir (python / pythonw / bundled exe /
+    #    leftover cmd wrappers). PyInstaller onefile has both a parent and a child.
     try {
-        $procs = Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'"
+        $all = Get-CimInstance Win32_Process
     } catch {
-        $procs = @()
+        $all = @()
     }
-    foreach ($p in $procs) {
-        if ($p.CommandLine -and ($p.CommandLine -like "*$InstallDir*")) {
-            try {
-                Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop
-                $found = $true
-            } catch { }
-        }
+    foreach ($p in $all) {
+        if ($p.ProcessId -eq $PID) { continue }
+        $hit = $false
+        if ($p.ExecutablePath -and $p.ExecutablePath -like "$InstallDir*") { $hit = $true }
+        if ($p.CommandLine -and $p.CommandLine -like "*$InstallDir*") { $hit = $true }
+        if ($hit) { [void]$targets.Add([int]$p.ProcessId) }
+    }
+
+    foreach ($targetId in ($targets | Sort-Object -Unique)) {
+        try {
+            Stop-Process -Id $targetId -Force -ErrorAction Stop
+            $found = $true
+        } catch { }
     }
     return $found
 }
@@ -109,7 +111,7 @@ if ($Uninstall) {
 
     if (Test-Path -LiteralPath $InstallDir) {
         $removed = $false
-        for ($i = 0; $i -lt 6; $i++) {
+        for ($i = 0; $i -lt 10; $i++) {
             try {
                 Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction Stop
                 $removed = $true
@@ -132,6 +134,13 @@ if ($Uninstall) {
 }
 
 # ------------------------------------------------------------ find python
+
+$exeSrc = Join-Path $SourceDir 'vivo-bridge.exe'
+$useExe = Test-Path -LiteralPath $exeSrc
+
+if ($useExe) {
+    Write-Ok 'Bundled runtime: vivo-bridge.exe (no Python required)'
+} else {
 
 Write-Step 'Looking for Python 3...'
 $candidates = New-Object System.Collections.ArrayList
@@ -200,9 +209,11 @@ foreach ($cand in $candidates) {
 }
 
 if (-not $pythonExe) {
-    Fail 'Python 3 not found. Install Python 3 from python.org (or via winget/mise) and run this again.'
+    Fail 'Python 3 not found. Use the full package with vivo-bridge.exe, or install Python 3.'
 }
 Write-Ok "Python: $pythonExe"
+
+}
 
 # ------------------------------------------------------------------ files
 
@@ -216,10 +227,9 @@ foreach ($name in $required) {
 
 $SiteDir = Split-Path -Parent $SourceDir
 $siteFiles = @('index.html', 'diagnose.html')
-foreach ($name in $siteFiles) {
-    if (-not (Test-Path -LiteralPath (Join-Path $SiteDir $name))) {
-        Fail "Missing $name in the package root. Extract the whole zip and run bridge\install.cmd."
-    }
+$hasSite = Test-Path -LiteralPath (Join-Path $SiteDir 'index.html')
+if (-not $hasSite) {
+    Write-Warn 'No local console page in this package; bridge will redirect / to the online console.'
 }
 
 Write-Step "Installing to $InstallDir"
@@ -227,19 +237,37 @@ Write-Step "Installing to $InstallDir"
 foreach ($name in $required) {
     Copy-Item -LiteralPath (Join-Path $SourceDir $name) -Destination $InstallDir -Force
 }
-foreach ($name in $siteFiles) {
-    Copy-Item -LiteralPath (Join-Path $SiteDir $name) -Destination $InstallDir -Force
+if ($useExe) {
+    Copy-Item -LiteralPath $exeSrc -Destination $InstallDir -Force
+    $exeMB = [math]::Round((Get-Item -LiteralPath $exeSrc).Length / 1MB, 1)
+    Write-Ok "Runtime: vivo-bridge.exe ($exeMB MB, no Python needed)"
 }
-$assetsSrc = Join-Path $SiteDir 'assets'
-if (Test-Path -LiteralPath $assetsSrc) {
-    $assetsDst = Join-Path $InstallDir 'assets'
-    if (-not (Test-Path -LiteralPath $assetsDst)) {
-        [void](New-Item -ItemType Directory -Force -Path $assetsDst)
+if ($hasSite) {
+    foreach ($name in $siteFiles) {
+        Copy-Item -LiteralPath (Join-Path $SiteDir $name) -Destination $InstallDir -Force
     }
-    Copy-Item -Path (Join-Path $assetsSrc '*') -Destination $assetsDst -Recurse -Force
+    $assetsSrc = Join-Path $SiteDir 'assets'
+    if (Test-Path -LiteralPath $assetsSrc) {
+        $assetsDst = Join-Path $InstallDir 'assets'
+        if (-not (Test-Path -LiteralPath $assetsDst)) {
+            [void](New-Item -ItemType Directory -Force -Path $assetsDst)
+        }
+        Copy-Item -Path (Join-Path $assetsSrc '*') -Destination $assetsDst -Recurse -Force
+    }
 }
 
-$runTemplate = @'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+if ($useExe) {
+    $runTemplate = @'
+@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+"%~dp0vivo-bridge.exe" %*
+echo.
+pause
+'@
+} else {
+    $runTemplate = @'
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
@@ -247,27 +275,60 @@ cd /d "%~dp0"
 echo.
 pause
 '@
-$runContent = $runTemplate.Replace('__PYTHON__', $pythonExe)
+}
+$runContent = $runTemplate
+if (-not $useExe) {
+    $runContent = $runContent.Replace('__PYTHON__', $pythonExe)
+}
 $runContent = $runContent -replace "\r?\n", "`r`n"
 $runPath = Join-Path $InstallDir 'run.cmd'
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($runPath, $runContent, $utf8NoBom)
 Write-Ok "Launcher: $runPath"
 
-# Background mode: prefer pythonw (GUI subsystem: no console, no taskbar entry)
-$pythonwExe = Join-Path (Split-Path -Parent $pythonExe) 'pythonw.exe'
+if ($useExe) {
+    $stopTemplate = @'
+@echo off
+chcp 65001 >nul
+"%~dp0vivo-bridge.exe" --stop
+echo.
+pause
+'@
+    $stopPath = Join-Path $InstallDir 'stop.cmd'
+    [System.IO.File]::WriteAllText($stopPath, ($stopTemplate -replace "\r?\n", "`r`n"), $utf8NoBom)
+    Write-Ok "Stopper: $stopPath"
+}
+
+# Background mode: hidden launcher, no console window / taskbar icon
 $logPath = Join-Path $InstallDir 'bridge.log'
-$useHidden = Test-Path -LiteralPath $pythonwExe
-if ($useHidden) {
-    $shortcutTarget = $pythonwExe
-    $shortcutArgs = "-u `"$InstallDir\bridge.py`" --log-file `"$logPath`""
+if ($useExe) {
+    $vbsPath = Join-Path $InstallDir 'start-hidden.vbs'
+    $vbs = @"
+Set sh = CreateObject("WScript.Shell")
+sh.CurrentDirectory = "$InstallDir"
+sh.Run """$($InstallDir)\vivo-bridge.exe"" --log-file ""$logPath""", 0, False
+"@
+    $vbs = $vbs -replace "\r?\n", "`r`n"
+    $unicode = New-Object System.Text.UnicodeEncoding($false, $true)
+    [System.IO.File]::WriteAllText($vbsPath, $vbs, $unicode)
+    $shortcutTarget = Join-Path $env:WINDIR 'System32\wscript.exe'
+    $shortcutArgs = "`"$vbsPath`""
     $shortcutWindow = 1
-    Write-Ok "Background launcher: $pythonwExe (no console)"
+    $useHidden = $true
+    Write-Ok "Background launcher: $vbsPath (hidden, no console)"
 } else {
-    $shortcutTarget = $runPath
-    $shortcutArgs = ''
-    $shortcutWindow = 7
-    Write-Warn 'pythonw.exe not found; shortcuts fall back to a minimized console.'
+    $pythonwExe = Join-Path (Split-Path -Parent $pythonExe) 'pythonw.exe'
+    $useHidden = Test-Path -LiteralPath $pythonwExe
+    if ($useHidden) {
+        $shortcutTarget = $pythonwExe
+        $shortcutArgs = "-u `"$InstallDir\bridge.py`" --log-file `"$logPath`""
+        $shortcutWindow = 1
+        Write-Ok "Background launcher: $pythonwExe (no console)"
+    } else {
+        $shortcutTarget = $runPath
+        $shortcutArgs = ''
+        $shortcutWindow = 7
+        Write-Warn 'pythonw.exe not found; shortcuts fall back to a minimized console.'
+    }
 }
 
 # -------------------------------------------------------------- shortcuts
@@ -315,29 +376,38 @@ try {
 if ($portBusy) {
     Write-Warn "Port $testPort is busy; skipped the smoke test."
 } else {
-    $proc = Start-Process -FilePath $pythonExe `
-        -ArgumentList @('-u', (Join-Path $InstallDir 'bridge.py'), '--port', "$testPort") `
-        -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru
-    Start-Sleep -Seconds 2
+    if ($useExe) {
+        $proc = Start-Process -FilePath (Join-Path $InstallDir 'vivo-bridge.exe') `
+            -ArgumentList @('--port', "$testPort") `
+            -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru
+        $waitSeconds = 4
+    } else {
+        $proc = Start-Process -FilePath $pythonExe `
+            -ArgumentList @('-u', (Join-Path $InstallDir 'bridge.py'), '--port', "$testPort") `
+            -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru
+        $waitSeconds = 2
+    }
+    Start-Sleep -Seconds $waitSeconds
     $healthy = $false
-    $hasPage = $false
     try {
         $resp = Invoke-WebRequest -Uri "$testBase/bridge/health" -UseBasicParsing -TimeoutSec 3
         if ($resp.StatusCode -eq 200) { $healthy = $true }
     } catch { }
-    if ($healthy) {
-        try {
-            $page = Invoke-WebRequest -Uri "$testBase/" -UseBasicParsing -TimeoutSec 3
-            if ($page.Content -match 'btnConnectBridge') { $hasPage = $true }
-        } catch { }
-    }
+
+    # Stop through --stop: it finds the real server PID (onefile exe spawns a child).
+    try {
+        if ($useExe) {
+            & (Join-Path $InstallDir 'vivo-bridge.exe') --port "$testPort" --stop | Out-Null
+        } else {
+            & $pythonExe (Join-Path $InstallDir 'bridge.py') --port "$testPort" --stop | Out-Null
+        }
+    } catch { }
     try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch { }
-    if ($healthy -and $hasPage) {
-        Write-Ok 'Smoke test passed: health check + console page OK.'
-    } elseif ($healthy) {
-        Write-Warn 'Bridge runs, but index.html is missing from the install dir.'
+
+    if ($healthy) {
+        Write-Ok 'Smoke test passed: bridge answered /bridge/health.'
     } else {
-        Write-Warn 'Bridge did not answer the health check. It needs a paired vivo/iQOO earbud; run the shortcut and read the console.'
+        Write-Warn 'Bridge did not answer the health check; run the shortcut and read bridge.log.'
     }
 }
 
@@ -346,6 +416,12 @@ Write-Ok 'Install finished.'
 Write-Host "  Folder : $InstallDir"
 Write-Host "  Start  : $runPath"
 Write-Host "  Open   : http://127.0.0.1:8765/"
+Write-Host '  Console: https://ikunattackerz.uk/vivo-buds-web/'
+if ($useExe) {
+    Write-Host '  Runtime: bundled vivo-bridge.exe (no Python required)'
+} else {
+    Write-Host "  Python : $pythonExe"
+}
 if ($NoAutostart) {
     Write-Host '  Logon  : autostart disabled'
 } else {

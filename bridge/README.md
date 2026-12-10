@@ -12,13 +12,15 @@ GAIA 命令发过去永远不会有回包 —— 于是页面表现为「端口�
 ## 安装（推荐）
 
 1. 下载 `vivo-bridge.zip`（本目录，或控制台页面「连接信息」里的下载链接），解压到任意目录。
-   包里带整站页面，解压后是 `vivo-buds-web\` 文件夹。
+   包里自带 `vivo-bridge.exe`，**目标电脑不需要安装 Python**。
 2. 进入 `vivo-buds-web\bridge\`，双击 `install.cmd`。
-3. 之后从桌面 / 开始菜单的 **「vivo TWS Bridge」** 启动，浏览器打开 <http://127.0.0.1:8765/>。
+3. 桥在后台启动后，打开线上控制台 <https://ikunattackerz.uk/vivo-buds-web/>，点顶部 **「本地桥连接」**。
+   本地桥只提供 `127.0.0.1:8765` 的 WebSocket/RFCOMM 通道，不再自带页面。
 
 安装位置 `%LOCALAPPDATA%\vivo-buds-bridge`，会创建桌面 + 开始菜单快捷方式，并**默认加入开机自启**。
-快捷方式用 `pythonw.exe` 启动，**没有控制台窗口，也不会出现在任务栏**；日志写到安装目录的
-`bridge.log`（超过 2MB 自动轮转）。不需要自启就运行 `install.cmd -NoAutostart`。
+包内自带 `vivo-bridge.exe`，**目标电脑不需要 Python**；快捷方式通过隐藏的 VBS 启动它，
+**没有控制台窗口，也不会出现在任务栏**。日志写到安装目录的 `bridge.log`（超过 2MB 自动轮转）。
+不需要自启就运行 `install.cmd -NoAutostart`。
 
 停止后台桥：双击 `stop.cmd`，或运行 `run.cmd --stop`。想看前台日志就用 `run.cmd`
 （会开一个控制台窗口）。卸载运行 `uninstall.cmd`（停进程，删快捷方式与自启项）。
@@ -28,13 +30,15 @@ GAIA 命令发过去永远不会有回包 —— 于是页面表现为「端口�
 安装器会自动找 Python 3（py / python / python.org 安装目录 / mise uv-python），
 找不到会明确报错，不会静默失败。
 
-## 免安装用法
+## 免安装用法（仓库开发）
+
+仓库里运行：
 
 ```bat
 bridge\start.cmd
 ```
 
-启动后打开 <http://127.0.0.1:8765/>，点顶部 **「本地桥连接」**。
+然后打开 <https://ikunattackerz.uk/vivo-buds-web/>（或仓库里的 `index.html`），点 **「本地桥连接」**。
 
 需要指定耳机地址时：
 
@@ -49,7 +53,7 @@ bridge\start.cmd --mac D8:4A:83:D5:1F:AB
 
 | 路径 | 说明 |
 |---|---|
-| `/` | 控制台页面（与仓库同源，避免混合内容 / 私有网络权限） |
+| `/` | 302 跳转到线上控制台（安装目录里有 `index.html` 时直接提供本地页面） |
 | `/ws` | WebSocket，二进制帧 = GAIA 原始字节流 |
 | `/bridge/health` | 返回 `{ok, mac, service, pid}` |
 

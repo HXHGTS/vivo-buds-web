@@ -57,13 +57,15 @@ Chrome 117+ 名义上支持自定义 RFCOMM 服务，但在部分 Windows 机器
 GAIA 命令发过去永远没有回包。这时用仓库里的本地桥：
 
 **安装版（推荐）**：下载 [bridge/vivo-bridge.zip](bridge/vivo-bridge.zip)，解压后运行
-`vivo-buds-web\bridge\install.cmd`。安装会创建桌面 / 开始菜单快捷方式，并**默认加入开机自启**；
-快捷方式用 `pythonw.exe` **后台运行，没有控制台、不进任务栏**，日志在安装目录 `bridge.log`。
-停止用 `stop.cmd`，不需要自启用 `install.cmd -NoAutostart`，`uninstall.cmd` 卸载并清理自启项。
+`vivo-buds-web\bridge\install.cmd`。包内自带 `vivo-bridge.exe`，**目标电脑不需要 Python**；
+安装会创建桌面 / 开始菜单快捷方式并**默认加入开机自启**，通过隐藏 VBS **后台运行，没有控制台、不进任务栏**，
+日志在安装目录 `bridge.log`。控制台页面在线上，点「本地桥连接」即可；停止用 `stop.cmd`。
+不需要自启用 `install.cmd -NoAutostart`，`uninstall.cmd` 卸载并清理自启项。
 
 **免安装**：在仓库目录运行 `bridge\start.cmd`。
 
-然后打开 <http://127.0.0.1:8765/>，点顶部 **「本地桥连接」**。桥用 Winsock
+然后打开线上控制台 <https://ikunattackerz.uk/vivo-buds-web/>，点顶部 **「本地桥连接」**。
+桥只提供 `127.0.0.1:8765` 的 WebSocket/RFCOMM 通道（访问 `/` 会 302 到线上控制台）。它用 Winsock
 `AF_BTH` / `BTHPROTO_RFCOMM` 直连 `00000837`，再经同源 WebSocket 转发给页面；
 纯 Python 标准库，零依赖。细节见 [bridge/README.md](bridge/README.md)。
 

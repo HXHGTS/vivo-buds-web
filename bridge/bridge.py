@@ -40,10 +40,15 @@ except ImportError:  # 非 Windows 直接退出
 AF_BTH = 32
 BTHPROTO_RFCOMM = 3
 DEFAULT_SERVICE = "00000837-d102-11e1-9b23-00025b00a5a5"
+ONLINE_CONSOLE = "https://ikunattackerz.uk/vivo-buds-web/"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-_HERE = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    # PyInstaller 打包后 __file__ 在临时解包目录，必须用 exe 所在目录
+    _HERE = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    _HERE = os.path.dirname(os.path.abspath(__file__))
 _PARENT = os.path.dirname(_HERE)
-# 仓库布局：bridge/bridge.py，页面在上一级；安装布局：页面与 bridge.py 平铺。
+# 仓库布局：bridge/bridge.py，页面在上一级；安装布局：页面与 bridge.py / exe 平铺。
 ROOT_DIR = _PARENT if os.path.exists(os.path.join(_PARENT, "index.html")) else _HERE
 
 # Winsock 句柄在 64 位下是 UINT_PTR，必须声明类型，否则会被 c_int 截断
@@ -398,6 +403,13 @@ class BridgeHandler(SimpleHTTPRequestHandler):
                 self.send_error(400, "WebSocket only")
                 return
             self._handle_ws()
+            return
+        # 安装包不再自带页面：根路径直接跳转线上控制台
+        if path in ("/", "/index.html") and not os.path.exists(os.path.join(ROOT_DIR, "index.html")):
+            self.send_response(302)
+            self.send_header("Location", ONLINE_CONSOLE)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
             return
         super().do_GET()
 
