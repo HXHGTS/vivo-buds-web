@@ -59,7 +59,8 @@ GAIA 命令发过去永远没有回包。这时用仓库里的本地桥：
 **安装版（推荐）**：下载 [bridge/vivo-bridge.zip](bridge/vivo-bridge.zip)，解压后运行
 `vivo-buds-web\bridge\install.cmd`。包内自带 `vivo-bridge.exe`，**目标电脑不需要 Python**；
 安装会创建桌面 / 开始菜单快捷方式并**默认加入开机自启**，通过隐藏 VBS **后台运行，没有控制台、不进任务栏**，
-日志在安装目录 `bridge.log`。控制台页面在线上，点「本地桥连接」即可；停止用 `stop.cmd`。
+日志在安装目录 `bridge.log`。**安装完成后会立即在后台启动**（`-NoStart` 可只装不启）。
+控制台页面在线上，点「本地桥连接」即可；停止用 `stop.cmd`。
 不需要自启用 `install.cmd -NoAutostart`，`uninstall.cmd` 卸载并清理自启项。
 
 **免安装**：在仓库目录运行 `bridge\start.cmd`。

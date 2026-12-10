@@ -2,7 +2,8 @@
 <#
 vivo TWS local RFCOMM bridge - installer (Windows PowerShell 5.1 compatible)
 
-  install.ps1                     install for current user (autostart ON by default)
+  install.ps1                     install for current user, then start in background
+  install.ps1 -NoStart            install only, do not start now
   install.ps1 -NoAutostart        do not start with Windows
   install.ps1 -NoShortcut         skip Start Menu / Desktop shortcuts
   install.ps1 -Uninstall          remove files, shortcuts and running bridge
@@ -15,6 +16,7 @@ param(
     [string]$InstallDir,
     [switch]$Autostart,
     [switch]$NoAutostart,
+    [switch]$NoStart,
     [switch]$NoShortcut,
     [switch]$Uninstall
 )
@@ -408,6 +410,38 @@ if ($portBusy) {
         Write-Ok 'Smoke test passed: bridge answered /bridge/health.'
     } else {
         Write-Warn 'Bridge did not answer the health check; run the shortcut and read bridge.log.'
+    }
+}
+
+# ------------------------------------------------------------ start now
+
+if (-not $NoStart) {
+    $running = $false
+    try {
+        $null = Invoke-WebRequest -Uri $HealthUrl -UseBasicParsing -TimeoutSec 2
+        $running = $true
+    } catch { }
+
+    if ($running) {
+        Write-Ok 'Bridge is already running on port 8765.'
+    } else {
+        try {
+            Start-Process -FilePath $shortcutTarget -ArgumentList $shortcutArgs `
+                -WorkingDirectory $InstallDir -WindowStyle Hidden
+            Start-Sleep -Seconds 4
+            $started = $false
+            try {
+                $resp = Invoke-WebRequest -Uri $HealthUrl -UseBasicParsing -TimeoutSec 3
+                if ($resp.StatusCode -eq 200) { $started = $true }
+            } catch { }
+            if ($started) {
+                Write-Ok 'Bridge started in background (http://127.0.0.1:8765/).'
+            } else {
+                Write-Warn 'Bridge did not come up yet; start it from the shortcut and read bridge.log.'
+            }
+        } catch {
+            Write-Warn "Could not start the bridge automatically: $($_.Exception.Message)"
+        }
     }
 }
 

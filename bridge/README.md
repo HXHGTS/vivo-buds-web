@@ -14,8 +14,10 @@ GAIA 命令发过去永远不会有回包 —— 于是页面表现为「端口�
 1. 下载 `vivo-bridge.zip`（本目录，或控制台页面「连接信息」里的下载链接），解压到任意目录。
    包里自带 `vivo-bridge.exe`，**目标电脑不需要安装 Python**。
 2. 进入 `vivo-buds-web\bridge\`，双击 `install.cmd`。
-3. 桥在后台启动后，打开线上控制台 <https://ikunattackerz.uk/vivo-buds-web/>，点顶部 **「本地桥连接」**。
+3. 安装完成后桥会**立刻在后台启动**（不用等下次登录）；然后打开线上控制台
+   <https://ikunattackerz.uk/vivo-buds-web/>，点顶部 **「本地桥连接」**。
    本地桥只提供 `127.0.0.1:8765` 的 WebSocket/RFCOMM 通道，不再自带页面。
+   只想安装、不立即启动就用 `install.cmd -NoStart`。
 
 安装位置 `%LOCALAPPDATA%\vivo-buds-bridge`，会创建桌面 + 开始菜单快捷方式，并**默认加入开机自启**。
 包内自带 `vivo-bridge.exe`，**目标电脑不需要 Python**；快捷方式通过隐藏的 VBS 启动它，
