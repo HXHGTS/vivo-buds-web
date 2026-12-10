@@ -267,6 +267,15 @@ check("包含 writeWithoutResponse 分支", "writeValueWithoutResponse" in html)
 check("包含 Web Serial RFCOMM 支持", "allowedBluetoothServiceClassIds" in html and "feedGaiaStream" in html)
 check("包含 LHDC/LDAC/AAC/SBC 切换面板", all(x in html for x in ('data-codec="lhdc"', 'data-codec="ldac"', 'data-codec="aac"', 'data-codec="sbc"')))
 
+# 机型能力矩阵：TWS 4 / TWS 5 按型号串分流
+check("包含机型档案表", all(x in html for x in ("DEVICE_PROFILES", "DPD2523", "DPD2430", "profileForModel", "applyCapabilities")))
+check("TWS 4 无大师 Hi-Fi 档位", "eqMaster: false" in html)
+check("TWS 4 隐藏空间音频与多连接开关", "spatial: false" in html and "multiSwitch: false" in html)
+_boot_at = html.index("async function bootstrap")
+_boot = html[_boot_at:_boot_at + 4000]
+check("型号查询先于能力判定",
+      _boot.index("CMD.MODEL, [], 1500") < _boot.index("const caps = S.profile ? S.profile.caps : DEFAULT_CAPS"))
+
 # ---------- 5. README 一致性 ----------
 readme = README.read_text(encoding="utf-8")
 for token in ["00001100-d102-11e1-9b23-00025b00a5a5", "00000837-d102-11e1-9b23-00025b00a5a5", "0x0B", "0x0130", "0x0131", "0x020D", "0x014A", "0x0157"]:

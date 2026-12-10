@@ -342,7 +342,7 @@
   </div>
 
   <header class="top">
-    <h1><span class="dot" id="dot"></span>vivo TWS 5 HiFi 控制台</h1>
+    <h1><span class="dot" id="dot"></span><span id="h1Name">vivo TWS 5 HiFi 控制台</span></h1>
     <span class="tag" id="statusText">未连接</span>
     <div class="head-actions">
       <button class="primary" id="btnConnect">连接耳机（经典蓝牙）</button>
@@ -377,6 +377,8 @@
       </div>
       <div class="kv" style="margin-top:12px"><span class="k">固件版本</span><span class="v" id="devFirmware">--</span></div>
       <div class="kv"><span class="k">型号</span><span class="v" id="devModel">--</span></div>
+      <div class="kv"><span class="k">机型档案</span><span class="v" id="devProfile">--</span></div>
+      <div class="adv" id="profileNote" style="display:none"></div>
       <div class="kv"><span class="k">电量更新</span><span class="v" id="battWhen">--</span></div>
       <div class="row" style="margin-top:6px;padding-bottom:0">
         <div class="lbl"><b>查找耳机（0x0120）</b><span>先确认两只耳机已摘下，响铃很大声</span></div>
@@ -576,6 +578,28 @@
 
   const ANC_LABEL   = {3:'自适应',1:'轻度',0:'标准',2:'深度',5:'飞机',6:'地铁',7:'公交'};
   const EQ_LABEL    = {0:'标准',1:'清澈人声',2:'超重低音',3:'清亮高音',5:'悠扬听书',11:'大师 Hi-Fi'};
+
+  /* ========== 机型档案（GAIA 0x821B 型号串前缀 → 能力矩阵） ==========
+     型号串来自 FastPair 型号表：DPD + 年份后两位 + 序号，末位 A 多为 Hi-Fi/TOP 版。
+     能力来源：官方 vivo 耳机 App 的 tws_config.json（HyperEars 整理）：
+       TWS 4 / 4 Hi-Fi  -> 降噪 / 查找 / 低延迟；无空间音频开关、无多连接开关
+       TWS 5 / 5 Hi-Fi  -> 降噪 / 查找 / 空间音频 / 双连开关 / 低延迟
+     未知型号按全功能乐观显示，靠运行期超时收敛。 */
+  const DEFAULT_CAPS = {
+    eqMaster: true, spatial: true, multiSwitch: true, multiQuery: true, lhdc: true
+  };
+  const DEVICE_PROFILES = [
+    {
+      prefix: 'DPD2523', series: 'TWS 5', name: 'vivo TWS 5', hifiName: 'vivo TWS 5 Hi-Fi',
+      caps: { eqMaster: true, spatial: true, multiSwitch: true, multiQuery: true, lhdc: true },
+      note: '官方能力矩阵：EQ 含「大师 Hi-Fi」；空间音频与多连接开关可用（三设备）。编解码 LDAC / AAC / SBC / LC3。'
+    },
+    {
+      prefix: 'DPD2430', series: 'TWS 4', name: 'vivo TWS 4', hifiName: 'vivo TWS 4 Hi-Fi',
+      caps: { eqMaster: false, spatial: false, multiSwitch: false, multiQuery: true, lhdc: false },
+      note: 'TWS 4 系列：EQ 仅 5 档（标准 / 清澈人声 / 超重低音 / 清亮高音 / 悠扬听书），无大师 Hi-Fi；官方 App 不提供空间音频与多连接开关（双连接常开，列表只读）。编解码 LDAC / aptX Adaptive（Hi-Fi 另有 aptX Lossless）/ AAC / SBC / LC3。'
+    }
+  ];
   const NOISE_LABEL = {0:'深度降噪',1:'关闭',2:'通透'};
   const CYCLE_LABEL = {0x0B:'降噪+通透+关闭',0x0A:'降噪+通透',0x08:'降噪+关闭',0x09:'通透+关闭',0xFF:'无'};
 
@@ -591,7 +615,7 @@
     mode:null, anc:null, trans:null, cycleL:null, cycleR:null,
     eq:null, codec:null, codecRawHex:null, spatial:null, game:null,
     wearFlags:null, wearSw:null,
-    firmware:null, model:null,
+    firmware:null, model:null, profile:null, multiSwitch:true,
     multi:[],
     pending:new Map(),
     tx:0, rx:0,
@@ -608,7 +632,8 @@
     btnWearRefresh:$('btnWearRefresh'), btnMultiRefresh:$('btnMultiRefresh'), btnCodecQuery:$('btnCodecQuery'),
     noiseSeg:$('noiseSeg'), ancSeg:$('ancSeg'), transSeg:$('transSeg'), cycleSeg:$('cycleSeg'), eqSeg:$('eqSeg'), codecSeg:$('codecSeg'),
     noiseRaw:$('noiseRaw'), eqRaw:$('eqRaw'), codecRaw:$('codecRaw'), wearRaw:$('wearRaw'), devList:$('devList'),
-    devFirmware:$('devFirmware'), devModel:$('devModel'), battWhen:$('battWhen'),
+    devFirmware:$('devFirmware'), devModel:$('devModel'), devProfile:$('devProfile'),
+    profileNote:$('profileNote'), h1Name:$('h1Name'), battWhen:$('battWhen'),
     infoTransport:$('infoTransport'), infoGaiaVer:$('infoGaiaVer'), infoStats:$('infoStats'), infoWrite:$('infoWrite'),
     wearL:$('wearL'), wearR:$('wearR'), wearLSub:$('wearLSub'), wearRSub:$('wearRSub')
   };
@@ -1171,9 +1196,56 @@
   }
 
   function modelName(id){
+    if (id === 156 || id === 176 || id === 177 || id === 180 || id === 184 || id === 185) return 'TWS 4 / DPD2430';
     if (id === 192) return 'TWS 5 / DPD2523_BASE';
-    if (id === 203) return '疑似 TWS 5 HiFi（待实测）';
+    if (id === 203) return 'TWS 5 Hi-Fi / DPD2523_TOP';
     return '';
+  }
+
+  function profileForModel(text){
+    const s = String(text || '').toUpperCase();
+    if (!s) return null;
+    for (const p of DEVICE_PROFILES) {
+      if (s.startsWith(p.prefix)) {
+        const hifi = /A$/.test(s) || s.indexOf('TOP') >= 0;
+        return Object.assign({}, p, {
+          hifi,
+          display: hifi ? p.hifiName : p.name,
+          caps: Object.assign({}, DEFAULT_CAPS, p.caps)
+        });
+      }
+    }
+    return null;
+  }
+
+  function applyCapabilities(){
+    const caps = S.profile ? S.profile.caps : DEFAULT_CAPS;
+    const master = el.eqSeg.querySelector('button[data-eq="11"]');
+    if (master) master.style.display = caps.eqMaster ? '' : 'none';
+    const spatialRow = el.swSpatial.closest('.row');
+    if (spatialRow) spatialRow.style.display = caps.spatial ? '' : 'none';
+    const lhdcBtn = el.codecSeg.querySelector('button[data-codec="lhdc"]');
+    if (lhdcBtn) lhdcBtn.style.display = caps.lhdc ? '' : 'none';
+    S.multiSwitch = caps.multiSwitch !== false;
+
+    const multiHint = document.querySelector('.c-multi .adv');
+    if (multiHint) {
+      multiHint.textContent = S.multiSwitch
+        ? '切换 = 全量下发整张设备表（0x014A）'
+        : '该机型双连接常开，官方 App 不提供切换/断开（列表只读）';
+    }
+
+    if (S.profile) {
+      el.devProfile.textContent = `${S.profile.series} · ${S.profile.display}`;
+      el.h1Name.textContent = `${S.profile.display} 控制台`;
+      el.profileNote.textContent = S.profile.note || '';
+      el.profileNote.style.display = S.profile.note ? '' : 'none';
+      document.title = `${S.profile.display} · 古见同学控制台`;
+    } else if (S.model) {
+      el.devProfile.textContent = '未知机型（乐观全开）';
+      el.profileNote.textContent = '未识别到型号串，按全功能显示；实际不支持的命令会超时。';
+      el.profileNote.style.display = '';
+    }
   }
 
   function renderModel(p){
@@ -1185,13 +1257,22 @@
       const txt = new TextDecoder('utf-8', {fatal:false}).decode(body).replace(/[\x00\s]+$/g, '');
       if (txt && /^[\x20-\x7E]+$/.test(txt)) {
         S.model = txt;
-        el.devModel.textContent = txt;
+        S.profile = profileForModel(txt);
+        el.devModel.textContent = S.profile ? `${txt} · ${S.profile.display}` : txt;
+        applyCapabilities();
         return;
       }
     }
     const id = p.length >= 2 && p[0] === 0 ? p[1] : p[0];
+    const legacyPrefix = {
+      156: 'DPD2430', 176: 'DPD2430', 177: 'DPD2430',
+      180: 'DPD2430', 184: 'DPD2430', 185: 'DPD2430',
+      192: 'DPD2523', 203: 'DPD2523'
+    }[id];
     S.model = id;
+    S.profile = legacyPrefix ? profileForModel(legacyPrefix) : null;
     el.devModel.textContent = `0x${hex2(id)} (${id}) ${modelName(id)}`.trim();
+    applyCapabilities();
   }
 
   function renderSwitches(){
@@ -1212,10 +1293,14 @@
       row.className = 'dev' + (d.state === 2 ? ' cur' : '');
       const stateTxt = d.state === 2 ? '当前使用' : d.state === 1 ? '已连接' : '未连接';
       const icon = /mac|book|pc|win/i.test(d.name) ? '💻' : '📱';
+      const action = S.multiSwitch
+        ? `<button class="sm" ${d.state === 2 ? 'disabled' : ''}>${d.state === 0 ? '连接' : '切换'}</button>`
+        : '<span class="hint">只读</span>';
       row.innerHTML = `<div class="ic">${icon}</div>
         <div class="m"><b>${escapeHtml(d.name)}</b><span>${d.mac} · ${stateTxt}</span></div>
-        <button class="sm" ${d.state === 2 ? 'disabled' : ''}>${d.state === 0 ? '连接' : '切换'}</button>`;
-      row.querySelector('button').addEventListener('click', () => switchTo(d));
+        ${action}`;
+      const btn = row.querySelector('button');
+      if (btn) btn.addEventListener('click', () => switchTo(d));
       el.devList.appendChild(row);
     });
   }
@@ -1273,6 +1358,11 @@
 
   async function setEq(code){
     if (!needConnect()) return;
+    const caps = S.profile ? S.profile.caps : DEFAULT_CAPS;
+    if (code === 11 && !caps.eqMaster) {
+      banner('这副耳机没有「大师 Hi-Fi」档位（TWS 4 系列仅 5 档 EQ）', 'warn');
+      return;
+    }
     try {
       const r = await request(VENDOR_VIVO, CMD.EQ_W, [code], 1800);
       log('sy', `音效 ACK：${hex(r.payload)}`);
@@ -1697,6 +1787,16 @@
   }
 
   async function bootstrap(){
+    // 型号优先：机型档案决定后续控件与查询（TWS 4 与 TWS 5 能力不同）
+    try {
+      const r = await request(VENDOR_VIVO, CMD.MODEL, [], 1500);
+      renderModel(r.payload);
+    } catch (e) {
+      log('er', `型号：${e.message}`);
+      applyCapabilities();
+    }
+
+    const caps = S.profile ? S.profile.caps : DEFAULT_CAPS;
     const steps = [
       ['电量', () => request(VENDOR_VIVO, CMD.BATTERY, [], 1500).then(r => { const b=parseBattery(r.payload); if(b) renderBattery(b); })],
       ['降噪', () => request(VENDOR_VIVO, CMD.NOISE_Q, [0x00], 1500).then(r => { const n=parseNoise(r.payload); if(n) renderNoise(n); })],
@@ -1705,11 +1805,14 @@
       ['佩戴状态', () => request(VENDOR_VIVO, CMD.WEAR_Q, [], 1500).then(r => { const f=parseWearFlags(r.payload); if(f!==null) renderWear(f); })],
       ['佩戴检测开关', () => request(VENDOR_VIVO, CMD.WEAR_SW_Q, [], 1200).then(r => { const sw=parseBoolFlag(r.payload); if(sw!==null){ S.wearSw=sw; renderSwitches(); } })],
       ['固件', () => request(VENDOR_VIVO, CMD.FIRMWARE, [], 1500).then(r => renderFirmware(r.payload))],
-      ['型号', () => request(VENDOR_VIVO, CMD.MODEL, [], 1500).then(r => renderModel(r.payload))],
-      ['游戏模式', () => request(VENDOR_VIVO, CMD.GAME_Q, [], 1200).then(r => { const gm=parseBoolFlag(r.payload); if(gm!==null){ S.game=gm; renderSwitches(); } })],
-      ['空间音频', () => request(VENDOR_VIVO, CMD.SPATIAL_Q, [], 1100).then(r => { const sp=parseBoolFlag(r.payload); if(sp!==null){ S.spatial=sp; renderSwitches(); } })],
-      ['多连接', () => request(VENDOR_VIVO, CMD.MULTI_Q, [], 1500).then(r => { const ml=parseMulti(r.payload); if(ml) renderMulti(ml); })]
+      ['游戏模式', () => request(VENDOR_VIVO, CMD.GAME_Q, [], 1200).then(r => { const gm=parseBoolFlag(r.payload); if(gm!==null){ S.game=gm; renderSwitches(); } })]
     ];
+    if (caps.spatial) {
+      steps.push(['空间音频', () => request(VENDOR_VIVO, CMD.SPATIAL_Q, [], 1100).then(r => { const sp=parseBoolFlag(r.payload); if(sp!==null){ S.spatial=sp; renderSwitches(); } })]);
+    }
+    if (caps.multiQuery !== false) {
+      steps.push(['多连接', () => request(VENDOR_VIVO, CMD.MULTI_Q, [], 1500).then(r => { const ml=parseMulti(r.payload); if(ml) renderMulti(ml); })]);
+    }
     for (const [name, fn] of steps) {
       try { await fn(); }
       catch (e) { log('er', `${name}：${e.message}`); }
