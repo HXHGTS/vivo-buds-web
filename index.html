@@ -458,12 +458,12 @@
         <summary>编解码切换说明 &amp; 探测字节映射</summary>
         <div class="adv" style="margin-top:6px">
           1. <b>系统协商限制</b>：蓝牙音频编解码由发射端（手机 / 电脑蓝牙音频栈）与耳机 A2DP 协商决定；<b>Windows 11 原生仅支持 SBC / AAC</b>，不支持 LDAC / LHDC（需 BlueCaster 或 Alternative A2DP Driver 等第三方驱动）。<br>
-          2. <b>vivo 私有命令</b>：APK 反编译登记高清编解码控制为 <code>0x0157</code>（设置）/ <code>0x0257</code>（查询），但社区尚无真机抓包确认各编码对应的 payload 字节；点击会发送并记录原始回包。<br>
-          3. 探测字节映射（十六进制，可按实机抓包修改）：
+          2. <b>vivo 私有命令</b>：<code>0x0157</code>（设置）/ <code>0x0257</code>（查询）。TWS 5 Hi-Fi 实测回包：<code>00 04 00</code> = AAC、<code>00 03 00</code> = LDAC、<code>00 05 00</code> = LHDC（SBC 待抓包）。<br>
+          3. 探测 / 下发字节映射（十六进制；回包与设置共用，可按实机继续校准）：
           <div class="codec-map">
-            <label>LHDC <input id="mapLhdc" value="03" maxlength="16" spellcheck="false"></label>
-            <label>LDAC <input id="mapLdac" value="02" maxlength="16" spellcheck="false"></label>
-            <label>AAC <input id="mapAac" value="01" maxlength="16" spellcheck="false"></label>
+            <label>LHDC <input id="mapLhdc" value="00 05 00" maxlength="16" spellcheck="false"></label>
+            <label>LDAC <input id="mapLdac" value="00 03 00" maxlength="16" spellcheck="false"></label>
+            <label>AAC <input id="mapAac" value="00 04 00" maxlength="16" spellcheck="false"></label>
             <label>SBC <input id="mapSbc" value="00" maxlength="16" spellcheck="false"></label>
           </div>
         </div>
@@ -1012,15 +1012,24 @@
     };
   }
 
+  function codecToken(hexText){
+    const b = parseHexBytes(hexText);
+    if (!b.length) return '';
+    // 回包形如 [00][codec][00]，配置项也可能只写 [codec]：
+    // 统一取「状态字节之后的那一个 codec 字节」。
+    if (b.length >= 2 && b[0] === 0) return hex2(b[1]);
+    return hex2(b[0]);
+  }
+
   function matchCodecKey(valHex){
     if (!valHex) return null;
-    const norm = valHex.replace(/\s+/g, '').toUpperCase();
+    const token = codecToken(valHex);
+    if (!token) return null;
     const inputs = codecMapInputs();
     for (const [k, inp] of Object.entries(inputs)) {
       if (!inp) continue;
       try {
-        const b = parseHexBytes(inp.value);
-        if (hex(b).replace(/\s+/g, '') === norm) return k;
+        if (codecToken(inp.value) === token) return k;
       } catch (_) {}
     }
     return null;

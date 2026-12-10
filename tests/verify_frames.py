@@ -266,6 +266,9 @@ check("包含安全上下文预检", "isSecureContext" in html)
 check("包含 writeWithoutResponse 分支", "writeValueWithoutResponse" in html)
 check("包含 Web Serial RFCOMM 支持", "allowedBluetoothServiceClassIds" in html and "feedGaiaStream" in html)
 check("包含 LHDC/LDAC/AAC/SBC 切换面板", all(x in html for x in ('data-codec="lhdc"', 'data-codec="ldac"', 'data-codec="aac"', 'data-codec="sbc"')))
+check("编解码实测映射已写入",
+      all(x in html for x in ('value="00 04 00"', 'value="00 03 00"', 'value="00 05 00"')))
+check("编解码按 codec 字节匹配（兼容 00 XX 00 / XX）", "function codecToken" in html)
 
 # 机型能力矩阵：TWS 4 / TWS 5 按型号串分流
 check("包含机型档案表", all(x in html for x in ("DEVICE_PROFILES", "DPD2523", "DPD2430", "profileForModel", "applyCapabilities")))
