@@ -56,9 +56,11 @@ Chrome 117+ 名义上支持自定义 RFCOMM 服务，但在部分 Windows 机器
 「我找不到任何兼容设备」；Windows 给耳机映射的 COM 口又是标准 SPP（0x1101），
 GAIA 命令发过去永远没有回包。这时用仓库里的本地桥：
 
-```bat
-bridge\start.cmd
-```
+**安装版（推荐）**：下载 [bridge/vivo-bridge.zip](bridge/vivo-bridge.zip)，解压后运行
+`vivo-buds-web\bridge\install.cmd`。之后从桌面 / 开始菜单的「vivo TWS Bridge」启动即可；
+`uninstall.cmd` 卸载。
+
+**免安装**：在仓库目录运行 `bridge\start.cmd`。
 
 然后打开 <http://127.0.0.1:8765/>，点顶部 **「本地桥连接」**。桥用 Winsock
 `AF_BTH` / `BTHPROTO_RFCOMM` 直连 `00000837`，再经同源 WebSocket 转发给页面；

@@ -40,7 +40,10 @@ AF_BTH = 32
 BTHPROTO_RFCOMM = 3
 DEFAULT_SERVICE = "00000837-d102-11e1-9b23-00025b00a5a5"
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_PARENT = os.path.dirname(_HERE)
+# 仓库布局：bridge/bridge.py，页面在上一级；安装布局：页面与 bridge.py 平铺。
+ROOT_DIR = _PARENT if os.path.exists(os.path.join(_PARENT, "index.html")) else _HERE
 
 # Winsock 句柄在 64 位下是 UINT_PTR，必须声明类型，否则会被 c_int 截断
 _ws2 = ctypes.windll.ws2_32

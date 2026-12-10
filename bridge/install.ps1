@@ -1,0 +1,321 @@
+#Requires -Version 5.1
+<#
+vivo TWS local RFCOMM bridge - installer (Windows PowerShell 5.1 compatible)
+
+  install.ps1                     install for current user
+  install.ps1 -Autostart          also start with Windows
+  install.ps1 -NoShortcut         skip Start Menu / Desktop shortcuts
+  install.ps1 -Uninstall          remove files, shortcuts and running bridge
+
+Default install dir: %LOCALAPPDATA%\vivo-buds-bridge
+The script is ASCII-only on purpose: PS 5.1 reads BOM-less UTF-8 as GBK.
+#>
+[CmdletBinding()]
+param(
+    [string]$InstallDir,
+    [switch]$Autostart,
+    [switch]$NoShortcut,
+    [switch]$Uninstall
+)
+
+$ErrorActionPreference = 'Stop'
+$SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$HealthUrl = 'http://127.0.0.1:8765/bridge/health'
+$LinkName = 'vivo TWS Bridge.lnk'
+
+if (-not $InstallDir) {
+    $InstallDir = Join-Path $env:LOCALAPPDATA 'vivo-buds-bridge'
+}
+
+function Write-Step([string]$msg) { Write-Host "[*] $msg" }
+function Write-Ok([string]$msg) { Write-Host "[+] $msg" -ForegroundColor Green }
+function Write-Warn([string]$msg) { Write-Host "[!] $msg" -ForegroundColor Yellow }
+function Fail([string]$msg) {
+    Write-Host "[x] $msg" -ForegroundColor Red
+    exit 1
+}
+
+function Get-ShortcutPaths {
+    $paths = New-Object System.Collections.ArrayList
+    [void]$paths.Add((Join-Path ([Environment]::GetFolderPath('Programs')) $LinkName))
+    if (-not $NoShortcut) {
+        [void]$paths.Add((Join-Path ([Environment]::GetFolderPath('Desktop')) $LinkName))
+    }
+    [void]$paths.Add((Join-Path ([Environment]::GetFolderPath('Startup')) $LinkName))
+    return $paths
+}
+
+function Stop-BridgeProcesses {
+    $found = $false
+
+    # 1) PID reported by /bridge/health: the instance the user is actually using
+    try {
+        $h = Invoke-RestMethod -Uri $HealthUrl -UseBasicParsing -TimeoutSec 2
+        if ($h -and $h.pid) {
+            $proc = Get-Process -Id ([int]$h.pid) -ErrorAction SilentlyContinue
+            if ($proc -and $proc.ProcessName -like 'python*') {
+                Stop-Process -Id $proc.Id -Force -ErrorAction Stop
+                $found = $true
+            }
+        }
+    } catch { }
+
+    # 2) python processes whose command line contains the install dir (run.cmd uses an absolute path)
+    try {
+        $procs = Get-CimInstance Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'"
+    } catch {
+        $procs = @()
+    }
+    foreach ($p in $procs) {
+        if ($p.CommandLine -and ($p.CommandLine -like "*$InstallDir*")) {
+            try {
+                Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop
+                $found = $true
+            } catch { }
+        }
+    }
+    return $found
+}
+
+function New-Shortcut([string]$path, [string]$target, [string]$workdir, [int]$windowStyle) {
+    $parent = Split-Path -Parent $path
+    if (-not (Test-Path -LiteralPath $parent)) {
+        [void](New-Item -ItemType Directory -Force -Path $parent)
+    }
+    $ws = New-Object -ComObject WScript.Shell
+    $lnk = $ws.CreateShortcut($path)
+    $lnk.TargetPath = $target
+    $lnk.WorkingDirectory = $workdir
+    $lnk.Description = 'vivo TWS local RFCOMM bridge (http://127.0.0.1:8765/)'
+    $lnk.WindowStyle = $windowStyle
+    $lnk.Save()
+}
+
+# ---------------------------------------------------------------- uninstall
+
+if ($Uninstall) {
+    Write-Step 'Stopping installed bridge...'
+    if (Stop-BridgeProcesses) { Write-Ok 'Bridge process stopped.' }
+
+    Write-Step 'Removing shortcuts...'
+    foreach ($p in (Get-ShortcutPaths)) {
+        if (Test-Path -LiteralPath $p) {
+            Remove-Item -LiteralPath $p -Force
+            Write-Ok "Removed $p"
+        }
+    }
+
+    if (Test-Path -LiteralPath $InstallDir) {
+        $removed = $false
+        for ($i = 0; $i -lt 6; $i++) {
+            try {
+                Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction Stop
+                $removed = $true
+                break
+            } catch {
+                Start-Sleep -Milliseconds 500
+            }
+        }
+        if ($removed) {
+            Write-Ok "Removed $InstallDir"
+        } else {
+            Write-Warn "Could not remove ${InstallDir}: a bridge window may still be open. Close it and run uninstall.cmd again."
+        }
+    } else {
+        Write-Warn "Install dir not found: $InstallDir"
+    }
+
+    Write-Ok 'Uninstall finished.'
+    exit 0
+}
+
+# ------------------------------------------------------------ find python
+
+Write-Step 'Looking for Python 3...'
+$candidates = New-Object System.Collections.ArrayList
+
+$cmd = Get-Command py.exe -ErrorAction SilentlyContinue
+if ($cmd) { [void]$candidates.Add(@{ Exe = $cmd.Source; Prefix = @('-3') }) }
+
+$cmd = Get-Command python.exe -ErrorAction SilentlyContinue
+if ($cmd -and $cmd.Source -notlike '*WindowsApps*' -and $cmd.Source -notlike '*\mise\shims\*') {
+    [void]$candidates.Add(@{ Exe = $cmd.Source; Prefix = @() })
+}
+
+$patterns = @(
+    (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python3*\python.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python*\python.exe'),
+    'D:\AgentDir\CherryStudio\Toolchain\mise\uv-python\cpython-*\python.exe'
+)
+foreach ($pattern in $patterns) {
+    $hits = Get-ChildItem -Path $pattern -ErrorAction SilentlyContinue | Sort-Object FullName -Descending
+    foreach ($hit in $hits) {
+        [void]$candidates.Add(@{ Exe = $hit.FullName; Prefix = @() })
+    }
+}
+
+$mise = Get-Command mise.exe -ErrorAction SilentlyContinue
+if ($mise) {
+    try {
+        # Call mise through .NET so its stderr noise stays out of the installer output.
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $mise.Source
+        $psi.Arguments = 'which python'
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $mp = [System.Diagnostics.Process]::Start($psi)
+        $mout = $mp.StandardOutput.ReadToEnd()
+        [void]$mp.StandardError.ReadToEnd()
+        $mp.WaitForExit()
+        if ($mp.ExitCode -eq 0 -and $mout.Trim()) {
+            [void]$candidates.Add(@{ Exe = $mout.Trim(); Prefix = @() })
+        }
+    } catch { }
+}
+
+function Test-PythonCandidate($cand) {
+    try {
+        if ($cand.Prefix.Count -gt 0) {
+            $out = & $cand.Exe $cand.Prefix[0] '-c' 'import sys;print(sys.version_info[0])'
+        } else {
+            $out = & $cand.Exe '-c' 'import sys;print(sys.version_info[0])'
+        }
+        if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { return $false }
+        $text = ($out | Out-String).Trim()
+        if ($text -match '3') { return $true }
+    } catch { }
+    return $false
+}
+
+$pythonExe = $null
+foreach ($cand in $candidates) {
+    if (Test-PythonCandidate $cand) {
+        $pythonExe = $cand.Exe
+        break
+    }
+}
+
+if (-not $pythonExe) {
+    Fail 'Python 3 not found. Install Python 3 from python.org (or via winget/mise) and run this again.'
+}
+Write-Ok "Python: $pythonExe"
+
+# ------------------------------------------------------------------ files
+
+$required = @('bridge.py', 'start.cmd', 'README.md')
+foreach ($name in $required) {
+    $src = Join-Path $SourceDir $name
+    if (-not (Test-Path -LiteralPath $src)) {
+        Fail "Missing $name next to install.ps1. Extract the whole zip first."
+    }
+}
+
+$SiteDir = Split-Path -Parent $SourceDir
+$siteFiles = @('index.html', 'diagnose.html')
+foreach ($name in $siteFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $SiteDir $name))) {
+        Fail "Missing $name in the package root. Extract the whole zip and run bridge\install.cmd."
+    }
+}
+
+Write-Step "Installing to $InstallDir"
+[void](New-Item -ItemType Directory -Force -Path $InstallDir)
+foreach ($name in $required) {
+    Copy-Item -LiteralPath (Join-Path $SourceDir $name) -Destination $InstallDir -Force
+}
+foreach ($name in $siteFiles) {
+    Copy-Item -LiteralPath (Join-Path $SiteDir $name) -Destination $InstallDir -Force
+}
+$assetsSrc = Join-Path $SiteDir 'assets'
+if (Test-Path -LiteralPath $assetsSrc) {
+    $assetsDst = Join-Path $InstallDir 'assets'
+    if (-not (Test-Path -LiteralPath $assetsDst)) {
+        [void](New-Item -ItemType Directory -Force -Path $assetsDst)
+    }
+    Copy-Item -Path (Join-Path $assetsSrc '*') -Destination $assetsDst -Recurse -Force
+}
+
+$runTemplate = @'
+@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+"__PYTHON__" -u "%~dp0bridge.py" %*
+echo.
+pause
+'@
+$runContent = $runTemplate.Replace('__PYTHON__', $pythonExe)
+$runContent = $runContent -replace "\r?\n", "`r`n"
+$runPath = Join-Path $InstallDir 'run.cmd'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($runPath, $runContent, $utf8NoBom)
+Write-Ok "Launcher: $runPath"
+
+# -------------------------------------------------------------- shortcuts
+
+if (-not $NoShortcut) {
+    Write-Step 'Creating shortcuts...'
+    $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) $LinkName
+    New-Shortcut $startMenu $runPath $InstallDir 1
+    Write-Ok "Start Menu: $startMenu"
+
+    $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) $LinkName
+    New-Shortcut $desktop $runPath $InstallDir 1
+    Write-Ok "Desktop:    $desktop"
+}
+
+if ($Autostart) {
+    $startup = Join-Path ([Environment]::GetFolderPath('Startup')) $LinkName
+    New-Shortcut $startup $runPath $InstallDir 7
+    Write-Ok "Autostart:  $startup (minimized)"
+}
+
+# ------------------------------------------------------------- smoke test
+
+$testPort = 8766
+$testBase = "http://127.0.0.1:$testPort"
+Write-Step "Smoke test on port $testPort..."
+
+$portBusy = $false
+try {
+    $null = Invoke-WebRequest -Uri "$testBase/bridge/health" -UseBasicParsing -TimeoutSec 1
+    $portBusy = $true
+} catch { }
+
+if ($portBusy) {
+    Write-Warn "Port $testPort is busy; skipped the smoke test."
+} else {
+    $proc = Start-Process -FilePath $pythonExe `
+        -ArgumentList @('-u', (Join-Path $InstallDir 'bridge.py'), '--port', "$testPort") `
+        -WorkingDirectory $InstallDir -WindowStyle Hidden -PassThru
+    Start-Sleep -Seconds 2
+    $healthy = $false
+    $hasPage = $false
+    try {
+        $resp = Invoke-WebRequest -Uri "$testBase/bridge/health" -UseBasicParsing -TimeoutSec 3
+        if ($resp.StatusCode -eq 200) { $healthy = $true }
+    } catch { }
+    if ($healthy) {
+        try {
+            $page = Invoke-WebRequest -Uri "$testBase/" -UseBasicParsing -TimeoutSec 3
+            if ($page.Content -match 'btnConnectBridge') { $hasPage = $true }
+        } catch { }
+    }
+    try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch { }
+    if ($healthy -and $hasPage) {
+        Write-Ok 'Smoke test passed: health check + console page OK.'
+    } elseif ($healthy) {
+        Write-Warn 'Bridge runs, but index.html is missing from the install dir.'
+    } else {
+        Write-Warn 'Bridge did not answer the health check. It needs a paired vivo/iQOO earbud; run the shortcut and read the console.'
+    }
+}
+
+Write-Host ''
+Write-Ok 'Install finished.'
+Write-Host "  Folder : $InstallDir"
+Write-Host "  Start  : $runPath"
+Write-Host "  Open   : http://127.0.0.1:8765/"
+Write-Host '  Remove : install.cmd -Uninstall'
+exit 0

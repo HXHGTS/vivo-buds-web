@@ -9,7 +9,20 @@ GAIA 命令发过去永远不会有回包 —— 于是页面表现为「端口�
 `00000837-d102-11e1-9b23-00025b00a5a5`，再通过本机 WebSocket 转发给网页。
 纯 Python 标准库，零依赖。
 
-## 用法
+## 安装（推荐）
+
+1. 下载 `vivo-bridge.zip`（本目录，或控制台页面「连接信息」里的下载链接），解压到任意目录。
+   包里带整站页面，解压后是 `vivo-buds-web\` 文件夹。
+2. 进入 `vivo-buds-web\bridge\`，双击 `install.cmd`。
+3. 之后从桌面 / 开始菜单的 **「vivo TWS Bridge」** 启动，浏览器打开 <http://127.0.0.1:8765/>。
+
+安装位置 `%LOCALAPPDATA%\vivo-buds-bridge`，会创建桌面 + 开始菜单快捷方式。
+需要开机自启就运行 `install.cmd -Autostart`；卸载运行 `uninstall.cmd`（会停掉桥进程并删除快捷方式）。
+
+安装器会自动找 Python 3（py / python / python.org 安装目录 / mise uv-python），
+找不到会明确报错，不会静默失败。
+
+## 免安装用法
 
 ```bat
 bridge\start.cmd
